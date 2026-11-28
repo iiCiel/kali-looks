@@ -820,6 +820,19 @@ def wallpaper_repaint():
         log(f"wallpaper drawn again on {r.stdout.strip()} screen(s)")
 
 
+def keep_compositing(tree):
+    """Games (Roblox's Sober, Steam games) ask KWin to turn compositing off while they
+    run, which drops the Dock's and menus' glass to solid black for the whole desktop.
+    A Mac never does that: the glass stays."""
+    path = Path(tree) / "kwinrc"
+    if not path.exists():
+        return
+    cfg = KConfig(path)
+    cfg.set(["Compositing"], "WindowsBlockCompositing", "false")
+    if cfg.save():
+        log("glass stays on while games run")
+
+
 def main():
     if sys.argv[1:] == ["--screens"]:
         screens_live()
@@ -844,6 +857,7 @@ def main():
     kvantum(tree)
     glass(tree)
     no_windows_effects(tree)
+    keep_compositing(tree)
     no_bell()
     wallpaper_defaults()
     menu_bar(tree)
