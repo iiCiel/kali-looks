@@ -833,6 +833,23 @@ def keep_compositing(tree):
         log("glass stays on while games run")
 
 
+def cursor_for_chromium():
+    """Chrome, the Claude app, Discord and other Chromium/Electron apps look for cursor
+    themes in ~/.icons and /usr/share/icons only, not in ~/.local/share/icons where the
+    Tahoe cursors are. Not finding them, they fell back to the system default (Windows
+    7's Aero cursors): a white Windows hand over links, a Windows I-beam over text. A
+    link in ~/.icons lets them find the Mac cursors."""
+    theme = HOME / ".local/share/icons/MacTahoeLiquidKde"
+    link = HOME / ".icons/MacTahoeLiquidKde"
+    if not theme.is_dir() or (link.is_symlink() and link.resolve() == theme.resolve()) or (link.exists() and not link.is_symlink()):
+        return
+    link.parent.mkdir(exist_ok=True)
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to(theme)
+    log("Mac cursors in Chrome and Electron apps too")
+
+
 def main():
     if sys.argv[1:] == ["--screens"]:
         screens_live()
@@ -858,6 +875,7 @@ def main():
     glass(tree)
     no_windows_effects(tree)
     keep_compositing(tree)
+    cursor_for_chromium()
     no_bell()
     wallpaper_defaults()
     menu_bar(tree)
