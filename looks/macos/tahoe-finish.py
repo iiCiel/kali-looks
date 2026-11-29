@@ -435,10 +435,13 @@ def spotlight(tree):
 
 # --- the Dock, as on a Mac with default settings -----------------------------------------
 ICONTASKS = "org.kde.mac.tahoe.liquid.icontasks"
+# Dock magnification (System Settings > Desktop & Dock > Magnification on a Mac), in %.
+# The Dock's window leaves room for 18% before the top of a grown icon is cut off.
+DOCK_MAGNIFICATION = 118
 
 
 def dock(tree):
-    """Magnification off (a Mac's default), only app names on hover, and windows stop
+    """Magnification on (patch-dock-magnify.py), only app names on hover, and windows stop
     above the Dock, as Zoom fills the space between the Dock and the menu bar."""
     path = Path(tree) / "plasma-org.kde.plasma.desktop-appletsrc"
     if not path.exists():
@@ -451,12 +454,12 @@ def dock(tree):
             continue
         for a in cfg.children(*c, "Applets"):
             if cfg.get(c + ["Applets", str(a)], "plugin") == ICONTASKS:
-                cfg.set(c + ["Applets", str(a), "Configuration", "General"], "dockMagnification", "100")
+                cfg.set(c + ["Applets", str(a), "Configuration", "General"], "dockMagnification", str(DOCK_MAGNIFICATION))
                 # pointing at an open app shows its name, not KDE's window preview
                 cfg.set(c + ["Applets", str(a), "Configuration", "General"], "showToolTips", "false")
                 docks.append(cid)
     if cfg.save():
-        log("Dock: no magnification, names only on hover")
+        log("Dock: magnification, names only on hover")
     rcpath = Path(tree) / "plasmashellrc"
     if docks and rcpath.exists():
         rc = KConfig(rcpath)
@@ -518,6 +521,33 @@ DOCK_LABELS = [
 ]
 
 
+
+def _grow(icon, hovered):
+    """A Scale transform for a Dock icon: grows from its bottom edge while hovered."""
+    m = DOCK_MAGNIFICATION / 100
+    return (f"transform: Scale {{ // kali-looks: magnification\n"
+            f"                origin.x: {icon}.width / 2\n"
+            f"                origin.y: {icon}.iconItem.parent.y + {icon}.iconItem.y + {icon}.iconItem.height\n"
+            f"                xScale: yScale\n"
+            f"                yScale: {hovered} ? {m} : 1.0\n"
+            f"                Behavior on yScale {{ NumberAnimation {{ duration: 120; easing.type: Easing.OutCubic }} }}\n"
+            f"            }}\n")
+
+
+DOCK_LABELS += [
+    (TAHOE + "trashcan", "magnification",
+     "            id: trashIcon\n",
+     "            id: trashIcon\n            " + _grow("trashIcon", "mouseArea.containsMouse")),
+    (TAHOE + "downloads", "magnification",
+     "        id: downloadsIcon\n",
+     "        id: downloadsIcon\n        " + _grow("downloadsIcon", "pointer.containsMouse").replace("\n                ", "\n            ").replace("\n            }\n", "\n        }\n")),
+    (TAHOE + "dockseparator", "magnification",
+     "                NativeLauncher.DockIcon {\n                    anchors.centerIn: parent\n",
+     "                NativeLauncher.DockIcon {\n                    id: recentIcon\n                    anchors.centerIn: parent\n                    "
+     + _grow("recentIcon", "hover.hovered").replace("\n                ", "\n                        ").replace("\n            }\n", "\n                    }\n")),
+]
+
+
 def dock_labels():
     for plasmoid, mark, old, new in DOCK_LABELS:
         qml = PLASMOIDS / plasmoid / "contents/ui/main.qml"
@@ -527,10 +557,10 @@ def dock_labels():
         if "kali-looks: " + mark in s:
             continue
         if old not in s:
-            log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} changed upstream; name label not added")
+            log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} changed upstream; {mark} not added")
             continue
         qml.write_text(s.replace(old, new, 1))
-        log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} name shows at once")
+        log(f"Dock: {plasmoid.rsplit('.', 1)[-1]}: {mark}")
 
 
 def dock_dots():

@@ -38,6 +38,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-dock-float.py" "$MAC_SRC" || warn "Couldn't patch the Dock's float"
   # Running apps keep a Dock icon, a dot and Quit, windows or not (looks dock-apps)
   python3 "$LOOK_DIR/patch-dock-running.py" "$MAC_SRC" || warn "Couldn't patch the Dock's running apps"
+  # Dock magnification as on a Mac: icons near the pointer grow from the Dock's floor
+  python3 "$LOOK_DIR/patch-dock-magnify.py" "$MAC_SRC" || warn "Couldn't patch the Dock's magnification"
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
   log "Installing macOS Tahoe into its session (asks for your password; takes a few minutes)"
   # shellcheck disable=SC2016
