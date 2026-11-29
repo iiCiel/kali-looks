@@ -494,6 +494,45 @@ def dock_hover():
                 log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} icon steady under the pointer")
 
 
+# A Mac shows a Dock item's name the moment the pointer reaches it. Plasma waits 0.7 s,
+# and the Downloads stack had no name at all (its tooltip only exists for icons
+# folded into a panel, and here it's shown full). (plasmoid, mark, old, new)
+INSTANT = "if (containsMouse) showToolTip() // kali-looks: name at once"
+DOCK_LABELS = [
+    (TAHOE + "trashcan", "name at once",
+     "            mainText: Plasmoid.title\n",
+     "            mainText: Plasmoid.title\n            onContainsMouseChanged: " + INSTANT + "\n"),
+    # Recent apps (after the Dock's divider)
+    (TAHOE + "dockseparator", "name at once",
+     "                mainText: modelData.name\n",
+     "                mainText: modelData.name\n                onContainsMouseChanged: " + INSTANT + "\n"),
+    (TAHOE + "downloads", "Downloads name",
+     "        MouseArea {\n            id: pointer\n            anchors.fill: parent\n"
+     "            hoverEnabled: true\n            onClicked: Plasmoid.activated()\n        }\n",
+     "        // kali-looks: Downloads name above the stack, as on a Mac\n"
+     "        PlasmaCore.ToolTipArea {\n            anchors.fill: parent\n"
+     "            mainText: i18n(\"Downloads\")\n            active: !popup.visible\n"
+     "            onContainsMouseChanged: " + INSTANT + "\n"
+     "            MouseArea {\n                id: pointer\n                anchors.fill: parent\n"
+     "                hoverEnabled: true\n                onClicked: Plasmoid.activated()\n            }\n        }\n"),
+]
+
+
+def dock_labels():
+    for plasmoid, mark, old, new in DOCK_LABELS:
+        qml = PLASMOIDS / plasmoid / "contents/ui/main.qml"
+        if not qml.exists():
+            continue
+        s = qml.read_text()
+        if "kali-looks: " + mark in s:
+            continue
+        if old not in s:
+            log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} changed upstream; name label not added")
+            continue
+        qml.write_text(s.replace(old, new, 1))
+        log(f"Dock: {plasmoid.rsplit('.', 1)[-1]} name shows at once")
+
+
 def dock_dots():
     """The running-app dots are dark in light mode on a Mac; the theme draws them white."""
     import gzip
@@ -882,6 +921,7 @@ def main():
     desktop_menu(tree)
     dock(tree)
     dock_hover()
+    dock_labels()
     dock_dots()
     spotlight(tree)
     finder_names(tree)
