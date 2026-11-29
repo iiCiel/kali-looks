@@ -436,7 +436,8 @@ def spotlight(tree):
 # --- the Dock, as on a Mac with default settings -----------------------------------------
 ICONTASKS = "org.kde.mac.tahoe.liquid.icontasks"
 # Dock magnification (System Settings > Desktop & Dock > Magnification on a Mac), in %.
-# The Dock's window leaves room for 18% before the top of a grown icon is cut off.
+# The Dock's window leaves room for 18% before the top of a grown icon is cut off
+# (patch-dock-magnify.py; Trash, Downloads and the recent apps join it, see DOCK_LABELS).
 DOCK_MAGNIFICATION = 118
 
 
@@ -522,31 +523,55 @@ DOCK_LABELS = [
 
 
 
-def _grow(icon, hovered):
-    """A Scale transform for a Dock icon: grows from its bottom edge while hovered."""
-    m = DOCK_MAGNIFICATION / 100
-    return (f"transform: Scale {{ // kali-looks: magnification\n"
-            f"                origin.x: {icon}.width / 2\n"
-            f"                origin.y: {icon}.iconItem.parent.y + {icon}.iconItem.y + {icon}.iconItem.height\n"
-            f"                xScale: yScale\n"
-            f"                yScale: {hovered} ? {m} : 1.0\n"
-            f"                Behavior on yScale {{ NumberAnimation {{ duration: 120; easing.type: Easing.OutCubic }} }}\n"
-            f"            }}\n")
+def _fisheye(icon, pad):
+    """Lines for a Dock icon outside the task manager (recent apps, Downloads, Trash):
+    it joins the task manager's magnification (patch-dock-magnify.py), growing and
+    moving with the apps around it and reporting where the pointer is."""
+    m = f"{icon}.dockManager"
+    lines = [
+        "// kali-looks: dock fisheye, with the apps (the task manager runs it for the Dock)",
+        "readonly property var dockManager: NativeLauncher.DockMetrics.cells.find(c => c.taskManager"
+        f" && c.panelWindow === {icon}.Window.window)?.applet ?? null",
+        f"onDockManagerChanged: if (dockManager && dockManager.registerDockIcon) dockManager.registerDockIcon({icon})",
+        f"Component.onDestruction: if (dockManager && dockManager.unregisterDockIcon) dockManager.unregisterDockIcon({icon})",
+        "transform: [",
+        "    Scale {",
+        f"        origin.x: {icon}.width / 2",
+        f"        origin.y: {icon}.iconItem.parent.y + {icon}.iconItem.y + {icon}.iconItem.height",
+        "        xScale: yScale",
+        f"        yScale: 1.0 + ({m}?.dockGrowthOf ? {m}.dockGrowthOf({icon}) : 0)",
+        f"        Behavior on yScale {{ enabled: {m}?.dockPointerEdge ?? true; NumberAnimation {{ duration: 120; easing.type: Easing.OutCubic }} }}",
+        "    },",
+        "    Translate {",
+        f"        x: {m}?.dockShiftOf ? {m}.dockShiftOf({icon}) : 0",
+        f"        Behavior on x {{ enabled: {m}?.dockPointerEdge ?? true; NumberAnimation {{ duration: 120; easing.type: Easing.OutCubic }} }}",
+        "    }",
+        "]",
+        "HoverHandler {",
+        "    margin: 6",
+        "    readonly property real sceneX: hovered ? point.scenePosition.x : -1",
+        "    onSceneXChanged: {",
+        f"        const m = {m};",
+        "        if (!m || !m.setDockPointer) return;",
+        "        if (sceneX >= 0) m.setDockPointer(sceneX); else m.leaveDockPointer();",
+        "    }",
+        "}",
+    ]
+    return "".join(pad + l + "\n" for l in lines)
 
 
 DOCK_LABELS += [
-    (TAHOE + "trashcan", "magnification",
+    (TAHOE + "trashcan", "dock fisheye",
      "            id: trashIcon\n",
-     "            id: trashIcon\n            " + _grow("trashIcon", "mouseArea.containsMouse")),
-    (TAHOE + "downloads", "magnification",
+     "            id: trashIcon\n" + _fisheye("trashIcon", " " * 12)),
+    (TAHOE + "downloads", "dock fisheye",
      "        id: downloadsIcon\n",
-     "        id: downloadsIcon\n        " + _grow("downloadsIcon", "pointer.containsMouse").replace("\n                ", "\n            ").replace("\n            }\n", "\n        }\n")),
-    (TAHOE + "dockseparator", "magnification",
+     "        id: downloadsIcon\n" + _fisheye("downloadsIcon", " " * 8)),
+    (TAHOE + "dockseparator", "dock fisheye",
      "                NativeLauncher.DockIcon {\n                    anchors.centerIn: parent\n",
-     "                NativeLauncher.DockIcon {\n                    id: recentIcon\n                    anchors.centerIn: parent\n                    "
-     + _grow("recentIcon", "hover.hovered").replace("\n                ", "\n                        ").replace("\n            }\n", "\n                    }\n")),
+     "                NativeLauncher.DockIcon {\n                    id: recentIcon\n                    anchors.centerIn: parent\n"
+     + _fisheye("recentIcon", " " * 20)),
 ]
-
 
 def dock_labels():
     for plasmoid, mark, old, new in DOCK_LABELS:
