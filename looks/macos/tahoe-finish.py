@@ -607,6 +607,117 @@ def dock_dots():
         log("Dock: running dots dark, as in light mode on a Mac")
 
 
+# --- recent apps in the Dock: a right-click menu and an off switch, as on a Mac -----------
+RECENT_MARK = "kali-looks: recent apps menu"
+RECENT_CONFIG = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!-- {RECENT_MARK}: the switch macOS has in Desktop & Dock settings -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="showRecentApps" type="Bool">
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>
+"""
+RECENT_EDITS = [
+    ("import org.kde.kirigami as Kirigami\n",
+     "import org.kde.kirigami as Kirigami\n"
+     f"import org.kde.plasma.extras as PlasmaExtras // {RECENT_MARK}\n"),
+    ("    Plasmoid.contextualActions: [settingsEntry]\n",
+     """    // kali-looks: the recent apps switch; right-click the Dock's divider to turn them back on
+    Plasmoid.contextualActions: [recentSwitch, settingsEntry]
+    PlasmaCore.Action {
+        id: recentSwitch
+        text: i18n("Show Suggested and Recent Apps in Dock")
+        checkable: true
+        checked: root.showRecent
+        onTriggered: root.setShowRecent(checked)
+    }
+    readonly property bool showRecent: Plasmoid.configuration.showRecentApps !== false
+    onShowRecentChanged: Qt.callLater(updateRecentApps)
+    function setShowRecent(on) {
+        Plasmoid.configuration.showRecentApps = on;
+        recentSwitch.checked = on;
+    }
+    function keepInDock(appId) {
+        if (appId && root.manager?.addLauncher) root.manager.addLauncher("applications:" + appId);
+    }
+    function removeFromDock(row) {
+        history.trigger(row, "forget", null); // KDE forgets it was used, so it leaves the Dock
+    }
+"""),
+    ("        const result = [];\n",
+     "        const result = [];\n"
+     "        if (!showRecent) { recentApps = result; return; } // kali-looks: recent apps switch\n"),
+    ("            result.push({row, name: ", "            result.push({row, id, name: "),
+    ("                function activate() { history.trigger(modelData.row, \"\", null); }\n",
+     """                function activate() { history.trigger(modelData.row, "", null); }
+                // kali-looks: right-click menu, as for a recent app on a Mac
+                function showMenu() { hideImmediately(); recentMenu.openRelative(); }
+                Keys.onMenuPressed: showMenu()
+                PlasmaExtras.Menu {
+                    id: recentMenu
+                    visualParent: recent
+                    placement: Plasmoid.location === PlasmaCore.Types.LeftEdge ? PlasmaExtras.Menu.RightPosedTopAlignedPopup
+                        : Plasmoid.location === PlasmaCore.Types.RightEdge ? PlasmaExtras.Menu.LeftPosedTopAlignedPopup
+                        : Plasmoid.location === PlasmaCore.Types.TopEdge ? PlasmaExtras.Menu.BottomPosedLeftAlignedPopup
+                        : PlasmaExtras.Menu.TopPosedLeftAlignedPopup
+                    PlasmaExtras.MenuItem { text: i18n("Open"); onClicked: recent.activate() }
+                    PlasmaExtras.MenuItem { separator: true }
+                    PlasmaExtras.MenuItem {
+                        text: i18n("Keep in Dock")
+                        visible: !!root.manager?.addLauncher
+                        onClicked: root.keepInDock(recent.modelData.id)
+                    }
+                    PlasmaExtras.MenuItem { text: i18n("Remove from Dock"); onClicked: root.removeFromDock(recent.modelData.row) }
+                    PlasmaExtras.MenuItem { separator: true }
+                    PlasmaExtras.MenuItem {
+                        text: i18n("Show Suggested and Recent Apps in Dock")
+                        checkable: true
+                        checked: true
+                        onClicked: root.setShowRecent(false)
+                    }
+                }
+"""),
+    ("                    TapHandler { onTapped: recent.activate() }\n",
+     """                    TapHandler { onTapped: recent.activate() }
+                    MouseArea { // kali-looks: right-click opens the recent app menu
+                        anchors.fill: parent
+                        acceptedButtons: Qt.RightButton
+                        onPressed: recent.showMenu()
+                    }
+"""),
+]
+
+
+def recent_menu():
+    """Right-click a recent app in the Dock: Open, Keep in Dock, Remove from Dock, and
+    Show Suggested and Recent Apps in Dock (the switch for the whole section). With it
+    off, right-click the Dock's divider to turn it back on."""
+    base = PLASMOIDS / (TAHOE + "dockseparator") / "contents"
+    qml = base / "ui/main.qml"
+    if not qml.exists():
+        return
+    xml = base / "config/main.xml"
+    if not xml.exists() or (RECENT_MARK in xml.read_text() and xml.read_text() != RECENT_CONFIG):
+        xml.parent.mkdir(parents=True, exist_ok=True)
+        xml.write_text(RECENT_CONFIG)
+    s = qml.read_text()
+    if RECENT_MARK in s:
+        return
+    # all or nothing: half a menu would break the Dock
+    if any(s.count(old) != 1 for old, _ in RECENT_EDITS):
+        log("Dock: dockseparator changed upstream; recent apps menu not added")
+        return
+    for old, new in RECENT_EDITS:
+        s = s.replace(old, new, 1)
+    qml.write_text(s)
+    log("Dock: recent apps menu (Keep in Dock, Remove from Dock, the recent apps switch)")
+
+
 SOLID_KEYS = ("base.color", "inactive.base.color", "alt.base.color", "inactive.alt.base.color")
 
 
@@ -977,6 +1088,7 @@ def main():
     dock(tree)
     dock_hover()
     dock_labels()
+    recent_menu()
     dock_dots()
     spotlight(tree)
     finder_names(tree)
