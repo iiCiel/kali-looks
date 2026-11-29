@@ -333,6 +333,7 @@ cmd_session_hook() {
       # and fonts (dark menus, wrong font). KDE uses its own platform theme.
       systemctl --user unset-environment QT_QPA_PLATFORMTHEME 2>/dev/null || true
       install_session_start "$target"
+      session_field "$look" 1 >/dev/null && empty_session_at_login "$target"
       fill_wallpapers "$look" "$target"
       ensure_current_activity "$target"
       # closing, force quit, screenshots and the task manager, where KDE left them off
@@ -342,6 +343,14 @@ cmd_session_hook() {
   } >>"$SESSION_LOG" 2>&1 || true
   [[ -n $ok || $(readlink -f "$HOME/.config" 2>/dev/null) == "$target" ]] && [[ -n $target ]] && echo "$target"
   true
+}
+
+# Every look starts empty: Plasma doesn't reopen the apps that were running at logout
+# (System Settings -> Session -> Desktop Session -> "Start with an empty session").
+empty_session_at_login() {
+  command -v kwriteconfig6 >/dev/null || return 0
+  kwriteconfig6 --file "$1/ksmserverrc" --group General --key loginMode emptySession \
+    || echo "warning: couldn't turn off session restore"
 }
 
 # Chrome Remote Desktop's own desktop puts its audio server, display and agent socket
@@ -845,11 +854,9 @@ cmd_sandbox() {
       else swap_look_files "$look" "$(current_look)"; fi
       # Don't bring back apps from the look's last real session (they'd share your
       # browser profiles etc. on the hidden screen)
-      if command -v kwriteconfig6 >/dev/null; then
-        local lm; lm=$(kreadconfig6 --file "$CFG_ROOT/$look/ksmserverrc" --group General --key loginMode 2>/dev/null || true)
-        echo "${lm:-unset}" > "$DATA_DIR/sandbox/$look/loginMode"
-        kwriteconfig6 --file "$CFG_ROOT/$look/ksmserverrc" --group General --key loginMode emptySession
-      fi
+      # (marks a started session for stop: it swaps the pointer/GTK 2 files back)
+      touch "$DATA_DIR/sandbox/$look/loginMode"
+      empty_session_at_login "$CFG_ROOT/$look"
       local -a xauth=()
       rm -f "$rt/Xauthority"; touch "$rt/Xauthority"; chmod 600 "$rt/Xauthority"
       if command -v xauth >/dev/null && xauth -q -f "$rt/Xauthority" add "$d" . "$(mcookie 2>/dev/null || od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; then
@@ -886,10 +893,8 @@ cmd_sandbox() {
       sleep 2; pkill -f "Xvfb $d " || true
       if [[ -s $DATA_DIR/sandbox/$look/sysbus.pid ]]; then kill "$(cat "$DATA_DIR/sandbox/$look/sysbus.pid")" 2>/dev/null || true; rm -f "$DATA_DIR/sandbox/$look/sysbus.pid"; fi
       if [[ -f $DATA_DIR/sandbox/$look/loginMode ]]; then
-        local lm; lm=$(cat "$DATA_DIR/sandbox/$look/loginMode"); rm -f "$DATA_DIR/sandbox/$look/loginMode"
-        if ! command -v kwriteconfig6 >/dev/null; then :
-        elif [[ $lm == unset ]]; then kwriteconfig6 --file "$CFG_ROOT/$look/ksmserverrc" --group General --key loginMode --delete
-        else kwriteconfig6 --file "$CFG_ROOT/$look/ksmserverrc" --group General --key loginMode "$lm"; fi
+        # (every look starts empty at login, so the empty-session setting stays)
+        rm -f "$DATA_DIR/sandbox/$look/loginMode"
         swap_home_files "$look" "$(current_look)"
       fi
       # file what it installed or changed under this look, and put back yours

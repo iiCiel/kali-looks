@@ -66,8 +66,8 @@ If the brightness keys do nothing while Chrome Remote Desktop is installed, run 
 ## Good to know
 
 - **Which apps are running.** In macOS Tahoe, a dot under a Dock icon means the app is running; no dot means it's only pinned or recent. Apps that keep running with no window also show an icon at the right of the menu bar. Ctrl+Esc (Ctrl+Shift+Esc in the Windows looks) lists everything.
+- **Every login starts empty.** The KDE looks don't reopen the apps that were running when you logged out (KDE's *Start with an empty session*). kali-looks sets this before every login, so changing it in System Settings doesn't stick.
 - **Closing a window isn't quitting.** Apps like Discord, Steam or Claude keep running in the background when you close their window. Quit them from the Dock (macOS Tahoe) or their menu-bar icon.
-- **Apps reopening at login.** Plasma reopens whatever was still running when you logged out. To start every login empty: System Settings → Session → Desktop Session → *Start with an empty session*.
 - **Main screen with several monitors.** System Settings → Display Configuration → **Change Screen Priorities…**, then drag the screen you want first (Plasma 6 has no "primary" checkbox).
 - **Sleep when plugged in.** System Settings → Power Management → **On AC Power** → *Suspend session* (and *Turn off screen*). Screen Locking only sets when the lock screen comes on.
 - **One wallpaper on every screen.** In macOS Tahoe, a wallpaper you pick on one screen goes on all of them, and every screen draws it again when screens are plugged in or reordered.
