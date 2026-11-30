@@ -6,12 +6,19 @@
 * A Night Shift switch in the Display panel (click "Display"), as in macOS Tahoe.
   It turns KDE's Night Light on (all the time) or off, the same setting System
   Settings > Night Light uses.
+* A Night Shift control next to Battery: one click on or off, like a control added
+  with Edit Controls on a Mac (controlcenter/NightShiftTile.qml).
+* The first open after login doesn't lag: the icon lookups that made it take most of
+  a second are done ahead of time (controlcenter/IconWarmup.qml).
+* The Edit Controls button sits on whole pixels. Half a pixel off, the glass effect
+  couldn't recognise the panel's rounded tiles and drew them as stair-stepped regions.
 
 Patches the Control Center's source before it's built, or the installed copy; safe
 to run again.
 
   patch-controlcenter.py <macos-tahoe source tree | installed plasmoid folder>
 """
+import shutil
 import sys
 from pathlib import Path
 
@@ -42,6 +49,9 @@ NIGHT_SHIFT = '''    // kali-looks: Night Shift, as in macOS Tahoe's Display pan
     }
 '''
 
+BATTERY_TILE = ('            contentItem: ControlAction { text: i18n("Battery"); symbol: "battery"; compact: true; '
+                'onClicked: view.section = "BatteryView.qml" }\n        }\n')
+
 EDITS = [
     # A Mac opens menu bar items on press, not on release.
     ("kali-looks: open on press", "PanelButton.qml",
@@ -66,7 +76,26 @@ EDITS = [
     ("kali-looks: Night Shift, as in", "DisplayDetails.qml",
      "    DisplayView { Layout.fillWidth: true; detailed: true }\n",
      "    DisplayView { Layout.fillWidth: true; detailed: true }\n" + NIGHT_SHIFT),
+    ("kali-looks: Night Shift control", "ControlView.qml",
+     BATTERY_TILE, BATTERY_TILE +
+     "        // kali-looks: Night Shift control, one click on or off\n"
+     "        NightShiftTile { id: nightShiftTile; visible: view.showControl(\"showNightShift\") }\n"),
+    ("surface(nightShiftTile)", "ControlView.qml",
+     "surface(battery),", "surface(battery),surface(nightShiftTile),"),
+    ("kali-looks: whole pixels", "ControlView.qml",
+     "        x: grid.x + (grid.width - width) / 2; y: grid.y + grid.height + 17\n",
+     "        // kali-looks: whole pixels, or the glass can't recognise the rounded tiles\n"
+     "        x: Math.round(grid.x + (grid.width - width) / 2); y: Math.round(grid.y + grid.height + 17)\n"),
+    ("kali-looks: icon warm-up", "main.qml",
+     "    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground\n",
+     "    Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground\n"
+     "    // kali-looks: icon warm-up, so the first open after login doesn't lag (IconWarmup.qml)\n"
+     "    IconWarmup {}\n"),
 ]
+HERE = Path(__file__).resolve().parent
+FILES = [("controlcenter/IconWarmup.qml", "IconWarmup.qml"),
+         ("controlcenter/NightShiftTile.qml", "NightShiftTile.qml"),
+         ("controlcenter/mttkde-control-nightshift.svg", "symbols/mttkde-control-nightshift.svg")]
 
 
 def main():
@@ -90,7 +119,10 @@ def main():
             results.append("patched")
     for rel, s in texts.items():
         (ui / rel).write_text(s)
-    print("control center: open on press %s, press closes %s/%s, Night Shift %s/%s" % tuple(results))
+    for src, dest in FILES:
+        shutil.copyfile(HERE / src, ui / dest)
+    print("control center: open on press %s, press closes %s/%s, Night Shift %s/%s, "
+          "Night Shift control %s/%s, whole pixels %s, icon warm-up %s" % tuple(results))
 
 
 if __name__ == "__main__":

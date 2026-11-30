@@ -43,6 +43,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
   # Control Center opens on press, and has Night Shift under Display, as on a Mac
   python3 "$LOOK_DIR/patch-controlcenter.py" "$MAC_SRC" || warn "Couldn't patch the Control Center"
+  # the glass effect stops stalling the screen while popups animate (volume slider, opening)
+  python3 "$LOOK_DIR/patch-glass-speed.py" "$MAC_SRC" || warn "Couldn't patch the glass effect's speed"
   # Launchpad tabs: My Apps right after Favorites, Kali's numbered folders under one "Kali Tools" tab
   python3 "$LOOK_DIR/patch-launcher-tabs.py" "$MAC_SRC" || warn "Couldn't patch the Launchpad tabs"
   log "Installing macOS Tahoe into its session (asks for your password; takes a few minutes)"
