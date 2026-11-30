@@ -109,6 +109,14 @@ find "$M$H/.mozilla" -maxdepth 4 \( -name lock -o -name .parentlock \) -delete 2
 # (Claude's search provider starts the Claude app, which then takes over its link to Claude.)
 rm -f "$M/usr/share/dbus-1/services/com.anthropic.Claude.SearchProvider.service"
 
+# "Keep on Real Desktop": right-click a file in Desktop 2 to copy it to your real Desktop
+DESK=$(sed -n 's/^XDG_DESKTOP_DIR="\(.*\)"$/\1/p' "$H/.config/user-dirs.dirs" 2>/dev/null | sed "s|^\$HOME|$H|")
+[ -n "$DESK" ] && [ -d "$DESK" ] || DESK=$H/Desktop
+install -m 755 /usr/local/lib/desktop2/desktop2-keep "$M/usr/local/bin/desktop2-keep"
+install -d -o "$U" -g "$(id -gn "$U")" "$M$H/.local/share/kio" "$M$H/.local/share/kio/servicemenus"
+install -m 755 -o "$U" -g "$(id -gn "$U")" /usr/local/lib/desktop2/desktop2-keep.servicemenu \
+  "$M$H/.local/share/kio/servicemenus/desktop2-keep.desktop"
+
 # ---------- second screen ----------
 XAUTH=$RUN/xauth
 : > "$XAUTH"; chmod 600 "$XAUTH"
@@ -128,6 +136,7 @@ for i in $(seq 1 50); do [ -S "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.2;
 
 # ---------- run the desktop inside the copy ----------
 binds=(--bind-ro=/tmp/.X11-unix --bind=/dev/dri)
+[ -d "$DESK" ] && binds+=("--bind=$DESK:/run/desktop2-keep")
 [ -S /run/dbus/system_bus_socket ] && binds+=(--bind=/run/dbus/system_bus_socket)
 [ -d "/run/user/$uid/pulse" ] && binds+=("--bind=/run/user/$uid/pulse:/run/host-pulse")
 [ -S "/run/user/$uid/pipewire-0" ] && binds+=("--bind=/run/user/$uid/pipewire-0:/run/host-pipewire/pipewire-0")

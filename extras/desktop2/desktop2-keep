@@ -1,0 +1,26 @@
+#!/bin/bash
+# desktop2-keep FILE...  (inside Desktop 2)
+# Copies files or folders from Desktop 2 to the Desktop of your real desktop, so they survive
+# when Desktop 2 closes. Right-click → "Keep on Real Desktop" runs this.
+DEST=/run/desktop2-keep
+if [ ! -d "$DEST" ]; then echo "desktop2-keep only works inside Desktop 2."; exit 1; fi
+kept=0; failed=0; last=""
+for f in "$@"; do
+  f=${f#file://}
+  [ -e "$f" ] || { failed=$((failed+1)); continue; }
+  name=$(basename -- "$f")
+  target="$DEST/$name"
+  if [ -e "$target" ]; then
+    # don't overwrite anything on the real desktop: "report.pdf" -> "report (from Desktop 2).pdf"
+    if [ -f "$f" ] && [[ "$name" == ?*.* ]]; then base=${name%.*}; ext=".${name##*.}"; else base=$name; ext=""; fi
+    target="$DEST/$base (from Desktop 2)$ext"; n=2
+    while [ -e "$target" ]; do target="$DEST/$base (from Desktop 2, $n)$ext"; n=$((n+1)); done
+  fi
+  if cp -a -- "$f" "$target"; then kept=$((kept+1)); last=$(basename -- "$target"); else failed=$((failed+1)); fi
+done
+if [ $kept -eq 1 ]; then msg="\"$last\" is on your real desktop now."
+else msg="$kept items are on your real desktop now."; fi
+[ $failed -gt 0 ] && msg="$msg $failed couldn't be copied."
+echo "$msg"
+command -v notify-send >/dev/null && notify-send -a "Desktop 2" -i document-save "Kept" "$msg" 2>/dev/null
+exit 0

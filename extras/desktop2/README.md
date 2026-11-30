@@ -7,6 +7,7 @@ Everything changed inside it is deleted when it closes. Nothing runs while it's 
 - **Open / close:** Control Center → **Desktop 2** (password popup). Or `desktop2` / `desktop2 stop`.
 - **Switch:** Ctrl+Alt+F8 = Desktop 2, Ctrl+Alt+F7 = your real desktop.
 - **Inside Desktop 2:** the same button, or logging out, closes it.
+- **Keep a file:** right-click it in Desktop 2 → **Keep on Real Desktop** (or `desktop2-keep FILE`). It's copied to your real Desktop; if a file there has the same name, the copy gets " (from Desktop 2)" added.
 - Apps that keep saved logins ask once for your login password (to unlock the keyring).
 - If you open the Claude app inside Desktop 2, it takes over this computer's link to Claude
   until Desktop 2 closes. Claude doesn't open there on its own.
@@ -18,6 +19,7 @@ Everything changed inside it is deleted when it closes. Nothing runs while it's 
 | `desktop2` | `~/.local/bin/desktop2` (the command) |
 | `desktop2-root` | `/usr/local/sbin/desktop2-root` (root part, run through pkexec) |
 | `inside` | `/usr/local/lib/desktop2/inside` (starts the desktop inside the copy) |
+| `desktop2-keep`, `desktop2-keep.servicemenu` | `/usr/local/lib/desktop2/`, put into the copy at start (the "Keep on Real Desktop" right-click item) |
 | `local.desktop2.policy` | `/usr/share/polkit-1/actions/` (the password popup) |
 | `desktop2.desktop.in` | `~/.local/share/applications/desktop2.desktop` (app menu / Spotlight) |
 | `patch-controlcenter-desktop2.py` + `mttkde-control-desktop2.svg` | the Control Center button |

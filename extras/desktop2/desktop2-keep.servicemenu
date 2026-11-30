@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+Actions=keep
+X-KDE-Priority=TopLevel
+
+[Desktop Action keep]
+Name=Keep on Real Desktop
+Icon=document-save
+Exec=/usr/local/bin/desktop2-keep %F

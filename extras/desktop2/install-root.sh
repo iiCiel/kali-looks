@@ -11,5 +11,7 @@ command -v mkfs.ext4 >/dev/null || need="$need e2fsprogs"
 install -o root -g root -m 755 "$S/desktop2-root" /usr/local/sbin/desktop2-root
 install -d -o root -g root -m 755 /usr/local/lib/desktop2
 install -o root -g root -m 755 "$S/inside" /usr/local/lib/desktop2/inside
+install -o root -g root -m 755 "$S/desktop2-keep" /usr/local/lib/desktop2/desktop2-keep
+install -o root -g root -m 644 "$S/desktop2-keep.servicemenu" /usr/local/lib/desktop2/desktop2-keep.servicemenu
 install -o root -g root -m 644 "$S/local.desktop2.policy" /usr/share/polkit-1/actions/local.desktop2.policy
 echo "Desktop 2: root parts installed"
