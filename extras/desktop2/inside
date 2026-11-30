@@ -1,0 +1,27 @@
+#!/bin/bash
+# Runs as you, inside Desktop 2, and starts the desktop look.
+LOOK=${1:-macos}
+case "$LOOK" in
+  macos) DS=kali-looks-macos; CMD=startplasma-x11; CUR=KDE ;;
+  winxp) DS=kali-looks-winxp; CMD=startplasma-x11; CUR=KDE ;;
+  win7)  DS=kali-looks-win7;  CMD=startatp;        CUR=KDE ;;
+  xfce)  DS=xfce;             CMD=startxfce4;      CUR=XFCE ;;
+esac
+export USER=$(id -un) LOGNAME=$(id -un) HOME=$(getent passwd "$(id -u)" | cut -d: -f6) SHELL=/usr/bin/zsh
+export XDG_RUNTIME_DIR=/tmp/runtime-$USER
+mkdir -p -m 700 "$XDG_RUNTIME_DIR"
+export DESKTOP_SESSION=$DS XDG_SESSION_DESKTOP=$DS XDG_CURRENT_DESKTOP=$CUR XDG_SESSION_TYPE=x11 XDG_SESSION_CLASS=user
+export XDG_DATA_DIRS=/usr/local/share:/usr/share XDG_CONFIG_DIRS=/etc/xdg
+[ -S /run/host-pulse/native ] && export PULSE_SERVER=unix:/run/host-pulse/native
+[ -S /run/host-pipewire/pipewire-0 ] && export PIPEWIRE_REMOTE=/run/host-pipewire/pipewire-0
+[ -r /etc/profile ] && . /etc/profile >/dev/null 2>&1
+[ -r "$HOME/.profile" ] && . "$HOME/.profile" >/dev/null 2>&1
+# Your per-look settings (kali-looks), the same as a normal login
+[ -r "$HOME/.xsessionrc" ] && . "$HOME/.xsessionrc"
+# There is no systemd user manager in here, so Plasma has to start itself
+if [ "$CUR" = KDE ]; then
+  kwriteconfig6 --file "${XDG_CONFIG_HOME:-$HOME/.config}/startkderc" --group General --key systemdBoot false
+fi
+cd "$HOME"
+echo "inside: look=$LOOK session=$DS config=${XDG_CONFIG_HOME:-$HOME/.config} cmd=$CMD"
+exec dbus-run-session -- "$CMD"

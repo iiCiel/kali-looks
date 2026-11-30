@@ -1,0 +1,144 @@
+#!/bin/bash
+# desktop2-root: runs as root (through pkexec) and starts Desktop 2:
+# a throwaway copy of your own system and home on a second screen (vt8).
+# Every change made in Desktop 2 goes to scratch folders that are deleted when it ends.
+#
+#   desktop2-root start LOOK [test]   LOOK = macos | winxp | win7 | xfce ; "test" = invisible screen
+#   desktop2-root stop
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+RUN=/run/desktop2                  # state (tmpfs, gone at reboot)
+M=$RUN/merged                      # the copy Desktop 2 runs in
+IMGDIR=/var/lib/desktop2          # holds the scratch disk while Desktop 2 is open
+IMG=$IMGDIR/scratch.img            # sparse file: every change made in Desktop 2 lands here
+SCR=$RUN/scratch                   # where the scratch disk is mounted
+DISP=:8
+VT=8
+LOG=$RUN/log
+
+die() { echo "desktop2: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "must run as root (use the desktop2 command)"
+uid=${PKEXEC_UID:-}
+[ -n "$uid" ] || die "run this through pkexec (use the desktop2 command)"
+U=$(id -nu "$uid") || die "unknown user"
+H=$(getent passwd "$U" | cut -d: -f6)
+mkdir -p "$RUN"; chmod 755 "$RUN"
+
+running() { [ -f "$RUN/pid" ] && kill -0 "$(cat "$RUN/pid")" 2>/dev/null; }
+
+cmd=${1:-start}
+if [ "$cmd" = stop ]; then
+  if running; then kill -TERM "$(cat "$RUN/pid")"; echo "Desktop 2 is closing."; else echo "Desktop 2 is not running."; fi
+  exit 0
+fi
+[ "$cmd" = start ] || die "usage: desktop2-root start LOOK [test] | stop"
+LOOK=${2:-macos}
+case "$LOOK" in macos|winxp|win7|xfce) ;; *) die "unknown look: $LOOK" ;; esac
+MODE=${3:-vt}
+case "$MODE" in vt|test) ;; *) die "unknown mode: $MODE" ;; esac
+
+if running; then
+  [ "$MODE" = vt ] && chvt $VT
+  echo "Desktop 2 is already running (Ctrl+Alt+F$VT)."; exit 0
+fi
+
+# Do all mounts in a private mount namespace, so the real desktop never sees them.
+if [ -z "${DESKTOP2_NS:-}" ]; then
+  exec env DESKTOP2_NS=1 unshare -m --propagation private "$0" "$@"
+fi
+
+cleanup() {
+  trap - EXIT INT TERM
+  if [ -n "${NSPID:-}" ]; then
+    kill -TERM "$NSPID" 2>/dev/null
+    for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$NSPID" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$NSPID" 2>/dev/null
+  fi
+  [ -n "${XPID:-}" ] && kill -TERM "$XPID" 2>/dev/null && sleep 1
+  if [ "$MODE" = vt ] && [ -n "${BACKVT:-}" ]; then chvt "$BACKVT" 2>/dev/null; fi
+  umount -R "$M" 2>/dev/null || umount -R -l "$M" 2>/dev/null
+  umount "$SCR" 2>/dev/null || umount -l "$SCR" 2>/dev/null
+  rm -f "$IMG"
+  rm -f "$RUN/pid" "$RUN/xauth" "$RUN/xauth-user"
+  echo "$(date '+%F %T') Desktop 2 closed, all changes deleted" >> "$LOG"
+}
+
+# clean anything a crash or power cut left behind (older versions kept scratch folders here)
+rm -rf --one-file-system /home/.desktop2-scratch /var/lib/desktop2-scratch
+rm -f "$IMG"
+mkdir -p "$M" "$SCR"
+install -d -m 700 "$IMGDIR"
+echo "$(date '+%F %T') starting Desktop 2 ($LOOK, $MODE) for $U" >> "$LOG"
+: > "$RUN/session.log"; : > "$RUN/xorg.log"
+
+BACKVT=$(fgconsole 2>/dev/null || echo 7)
+trap "" HUP
+trap cleanup EXIT INT TERM
+echo $$ > "$RUN/pid"
+
+# ---------- the scratch disk: a sparse file, so it's its own filesystem ----------
+# (overlayfs refuses a scratch folder that sits inside the folder it copies)
+avail=$(( $(df --output=avail -k "$IMGDIR" | tail -1) / 1024 / 1024 ))   # GiB free
+size=$(( avail - 5 )); [ $size -gt 100 ] && size=100
+[ $size -ge 2 ] || die "not enough free disk space for Desktop 2"
+truncate -s "${size}G" "$IMG"
+mkfs.ext4 -q -F -m 0 -O ^has_journal -E lazy_itable_init=1,nodiscard "$IMG" || die "could not make the scratch disk"
+mount -o loop,noatime "$IMG" "$SCR" || die "could not mount the scratch disk"
+
+# ---------- the copy: real system (read only) + scratch layer ----------
+install -d -m 700 "$SCR/root/upper" "$SCR/root/work" "$SCR/home/upper" "$SCR/home/work"
+# the top of each copy takes its owner and mode from the upper folder, so match the real ones
+chown --reference=/ "$SCR/root/upper"; chmod --reference=/ "$SCR/root/upper"
+chown --reference=/home "$SCR/home/upper"; chmod --reference=/home "$SCR/home/upper"
+mount -t overlay desktop2-root -o "lowerdir=/,upperdir=$SCR/root/upper,workdir=$SCR/root/work" "$M" \
+  || die "could not make the system copy"
+# /home on its own partition needs its own copy (on one partition, the system copy covers it)
+if mountpoint -q /home; then
+  mount -t overlay desktop2-home -o "lowerdir=/home,upperdir=$SCR/home/upper,workdir=$SCR/home/work" "$M/home" \
+    || die "could not make the home copy"
+fi
+# hide the scratch disk file from the copy
+mount -t tmpfs -o ro,size=16k,mode=700 desktop2-hide "$M$IMGDIR"
+
+# Stale "already running" locks copied from the real desktop (browsers, Electron apps)
+find "$M$H/.local/share/kali-looks/config" "$M$H/.config/" -maxdepth 3 -name 'Singleton*' -delete 2>/dev/null
+find "$M$H/.mozilla" -maxdepth 4 \( -name lock -o -name .parentlock \) -delete 2>/dev/null
+
+# Apps that would start on their own in the copy and take over things the real desktop owns.
+# (Claude's search provider starts the Claude app, which then takes over its link to Claude.)
+rm -f "$M/usr/share/dbus-1/services/com.anthropic.Claude.SearchProvider.service"
+
+# ---------- second screen ----------
+XAUTH=$RUN/xauth
+: > "$XAUTH"; chmod 600 "$XAUTH"
+xauth -q -f "$XAUTH" add "$DISP" . "$(mcookie)"
+G=$(id -gn "$U")
+install -m 600 -o "$U" -g "$G" "$XAUTH" "$M$H/.Xauthority-desktop2"
+install -m 600 -o "$U" -g "$G" "$XAUTH" "$RUN/xauth-user"
+rm -f "/tmp/.X${DISP#:}-lock" "/tmp/.X11-unix/X${DISP#:}"
+if [ "$MODE" = vt ]; then
+  /usr/lib/xorg/Xorg "$DISP" vt$VT -nolisten tcp -auth "$XAUTH" -background none -novtswitch >> "$RUN/xorg.log" 2>&1 &
+else
+  Xvfb "$DISP" -screen 0 1600x900x24 -nolisten tcp -auth "$XAUTH" >> "$RUN/xorg.log" 2>&1 &
+fi
+XPID=$!
+for i in $(seq 1 50); do [ -S "/tmp/.X11-unix/X${DISP#:}" ] && break; sleep 0.2; done
+[ -S "/tmp/.X11-unix/X${DISP#:}" ] || die "the second screen did not start (see $RUN/xorg.log)"
+
+# ---------- run the desktop inside the copy ----------
+binds=(--bind-ro=/tmp/.X11-unix --bind=/dev/dri)
+[ -S /run/dbus/system_bus_socket ] && binds+=(--bind=/run/dbus/system_bus_socket)
+[ -d "/run/user/$uid/pulse" ] && binds+=("--bind=/run/user/$uid/pulse:/run/host-pulse")
+[ -S "/run/user/$uid/pipewire-0" ] && binds+=("--bind=/run/user/$uid/pipewire-0:/run/host-pipewire/pipewire-0")
+
+systemd-nspawn -q --register=no --keep-unit -D "$M" -M desktop2 --hostname="$(hostname)" \
+  --as-pid2 --resolv-conf=bind-host --timezone=bind \
+  "${binds[@]}" -u "$U" --chdir="$H" \
+  --setenv=DISPLAY="$DISP" --setenv=XAUTHORITY="$H/.Xauthority-desktop2" \
+  --setenv=DESKTOP2=1 --setenv=DESKTOP2_MODE="$MODE" \
+  /usr/local/lib/desktop2/inside "$LOOK" >> "$RUN/session.log" 2>&1 &
+NSPID=$!
+wait "$NSPID"
+NSPID=
+exit 0

@@ -1,0 +1,55 @@
+#!/bin/bash
+# desktop2: a throwaway copy of your desktop on a second screen.
+#   desktop2            start it with the look you're in now (or switch to it if it's already running)
+#   desktop2 macos|winxp|win7|xfce   start it with that look
+#   desktop2 stop       close it and delete everything that was changed in it
+#   desktop2 toggle     open it if it's closed, close it if it's open (the Control Center button)
+#   desktop2 status     is it running?
+# Ctrl+Alt+F8 = Desktop 2, Ctrl+Alt+F7 = your real desktop.
+# Logging out inside Desktop 2 also closes it and deletes the changes.
+is_running() { [ -f /run/desktop2/pid ] && [ -d "/proc/$(cat /run/desktop2/pid)" ]; }
+look_now() {
+  case "${DESKTOP_SESSION:-}" in
+    kali-looks-winxp) echo winxp ;; kali-looks-win7|aerothemeplasmax11) echo win7 ;;
+    xfce) echo xfce ;; *) echo macos ;;
+  esac
+}
+# Inside Desktop 2: "stop" and "toggle" log out of it, which closes it.
+if [ -n "${DESKTOP2:-}" ]; then
+  case "${1:-}" in
+    status) echo "Desktop 2 is running (you're in it)."; exit 0 ;;
+    stop|toggle)
+      qdbus6 org.kde.Shutdown /Shutdown org.kde.Shutdown.logout 2>/dev/null \
+        || qdbus6 org.kde.ksmserver /KSMServer org.kde.KSMServerInterface.logout 0 0 0 2>/dev/null \
+        || xfce4-session-logout --logout 2>/dev/null
+      exit 0 ;;
+    *) echo "You're already in Desktop 2."; exit 0 ;;
+  esac
+fi
+MODE=vt
+case "${1:-}" in
+  stop) pkexec /usr/local/sbin/desktop2-root stop; exit $? ;;
+  status) if is_running; then echo "Desktop 2 is running (Ctrl+Alt+F8)."; else echo "Desktop 2 is not running."; fi; exit 0 ;;
+  toggle) if is_running; then pkexec /usr/local/sbin/desktop2-root stop; exit $?; fi; LOOK=$(look_now) ;;
+  test) MODE=test; LOOK=${2:-$(look_now)} ;;
+  macos|winxp|win7|xfce) LOOK=$1 ;;
+  "") LOOK=$(look_now) ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+if is_running; then
+  [ "$MODE" = vt ] && { pkexec /usr/local/sbin/desktop2-root start "$LOOK"; exit $?; }   # switches to it
+  echo "Desktop 2 is already running."; exit 0
+fi
+# Keep running after this terminal closes.
+nohup pkexec /usr/local/sbin/desktop2-root start "$LOOK" "$MODE" >/dev/null 2>&1 < /dev/null &
+P=$!
+echo "Starting Desktop 2 ($LOOK)…"
+for i in $(seq 1 240); do
+  if is_running; then
+    echo "Desktop 2 is up. Ctrl+Alt+F7 = your real desktop, Ctrl+Alt+F8 = Desktop 2."
+    exit 0
+  fi
+  [ -d "/proc/$P" ] || { echo "Desktop 2 didn't start (password cancelled?). Log: /run/desktop2/log"; exit 1; }
+  sleep 0.5
+done
+echo "Still starting… check: desktop2 status"

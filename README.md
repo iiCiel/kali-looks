@@ -106,6 +106,10 @@ AeroThemePlasma is a deep modification of Plasma, not a theme:
 - Segoe UI comes from your own Windows install if the computer has one (read-only); otherwise Microsoft's open-licence stand-in, Selawik.
 - The wallpaper is an original Aero-style one. To use another, save it as `~/.local/share/kali-looks/win7-wallpaper.jpg` and run `looks setup win7`.
 
+## Extras: throwaway desktops
+
+Optional, in [extras](extras): **Desktop 2**, a copy of your own desktop on a second screen that's erased when you close it (a Control Center button opens and closes it), and **ctfmac**, a throwaway Kali desktop in Docker with the macOS look for CTFs and untrusted files. `extras/desktop2/install.sh` and `extras/ctfmac/install.sh` set them up.
+
 ## Credits and licences
 
 kali-looks itself is MIT, including looks/xfce and its wallpapers, boot splash, dock themes and Control Center. The projects it installs keep their own licences and credits:

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop 2
+Comment=A throwaway copy of your desktop. Everything you change in it is deleted when you log out of it.
+Exec=@HOME@/.local/bin/desktop2
+Icon=preferences-desktop-display
+Terminal=false
+Categories=System;
+Keywords=desktop2;throwaway;sandbox;copy;
