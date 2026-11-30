@@ -8,7 +8,8 @@
 #
 # Startup types, as in Windows' Services:
 #   Automatic  starts at boot            unmask, enable
-#   Manual     starts when asked/needed  unmask, disable (its sockets/timers stay as they were)
+#   Manual     starts when asked/needed  unmask, disable (its sockets/timers stay, but a socket
+#                                        that starts it at boot stops doing that: unbind_sockets)
 #   Disabled   never starts              disable it and what starts it on demand, then mask it
 # What "Disabled" switched off is remembered in $STATE and put back by Manual or Automatic.
 set -euo pipefail
@@ -34,10 +35,57 @@ esac
 restore_triggers() {
   [[ -f $STATE ]] || return 0
   local t
-  for t in $(awk -v u="$unit" '$1 == u { print $2 }' "$STATE"); do
+  for t in $(awk -v u="$unit" '$1 == u && NF == 2 { print $2 }' "$STATE"); do
     systemctl enable --now -- "$t" >/dev/null 2>&1 || true
   done
-  sed -i "\\|^$unit |d" "$STATE"
+  sed -i "\\|^$unit [^ ]*\$|d" "$STATE"
+}
+
+# A socket that pulls its service in at boot (BindsTo=, Requires= or Wants= it, like
+# nordvpnd.socket) makes the service start at every boot whatever its own setting. For
+# Manual, such a socket gets a copy in /etc/systemd/system without that line: it still
+# starts the service the moment something uses it (opening the app), just not at boot.
+# Automatic takes the copy away again.
+MARK="# kali-looks-startup:"
+unbind_sockets() {
+  local s src dst
+  mkdir -p "${STATE%/*}"; touch "$STATE"
+  for s in $(systemctl show -p BoundBy,RequiredBy,WantedBy --value -- "$unit"); do
+    [[ $s == *.socket ]] || continue
+    [[ $(systemctl is-enabled -- "$s" 2>/dev/null) == enabled ]] || continue
+    src=$(systemctl show -p FragmentPath --value -- "$s"); dst=/etc/systemd/system/$s
+    [[ -f $src ]] || continue
+    [[ $src == "$dst" ]] && continue   # your own copy: left alone
+    python3 - "$src" "$dst" "$unit" <<'EOF'
+import re, sys
+src, dst, unit = sys.argv[1:]
+out = [f"# kali-looks-startup: {src} without starting {unit} at boot",
+       f"# (Startup Apps & Services, startup type Manual). Set {unit} to Automatic to undo."]
+for line in open(src).read().splitlines():
+    m = re.match(r"^(BindsTo|Requires|Wants)=(.*)$", line)
+    if m:
+        rest = [u for u in m.group(2).split() if u != unit]
+        if not rest:
+            continue
+        line = f"{m.group(1)}={' '.join(rest)}"
+    out.append(line)
+open(dst + ".tmp", "w").write("\n".join(out) + "\n")
+EOF
+    chmod 644 "$dst.tmp" && mv -f "$dst.tmp" "$dst"
+    grep -qx "$unit $s override" "$STATE" || echo "$unit $s override" >>"$STATE"
+  done
+  systemctl daemon-reload
+}
+
+rebind_sockets() {
+  [[ -f $STATE ]] || return 0
+  local s f
+  for s in $(awk -v u="$unit" '$1 == u && $3 == "override" { print $2 }' "$STATE"); do
+    f=/etc/systemd/system/$s
+    head -1 "$f" 2>/dev/null | grep -q "^$MARK" && rm -f "$f"
+  done
+  sed -i "\\|^$unit [^ ]* override\$|d" "$STATE"
+  systemctl daemon-reload
 }
 
 case $verb in
@@ -45,12 +93,14 @@ case $verb in
   set-automatic)
     systemctl unmask -- "$unit" >/dev/null
     restore_triggers
+    rebind_sockets
     systemctl enable -- "$unit" ;;
   set-manual)
     systemctl unmask -- "$unit" >/dev/null
     restore_triggers
     state=$(systemctl show -p UnitFileState --value -- "$unit")
-    case $state in enabled*|linked*) systemctl disable -- "$unit" ;; esac ;;
+    case $state in enabled*|linked*) systemctl disable -- "$unit" ;; esac
+    unbind_sockets ;;
   set-disabled)
     mkdir -p "${STATE%/*}"; touch "$STATE"
     for t in $(systemctl show -p TriggeredBy --value -- "$unit"); do

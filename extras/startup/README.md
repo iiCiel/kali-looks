@@ -40,7 +40,7 @@ Microsoft services") hides what Kali and the desktop need to run.
 
 | Startup type | What it means here |
 |---|---|
-| Automatic | enabled: starts at boot |
+| Automatic | starts at boot: enabled, or pulled in at boot by an enabled socket that binds it (`nordvpnd.socket` has `BindsTo=nordvpnd.service`). Setting such a service to Manual gives that socket a copy in `/etc/systemd/system` without the binding line, so it starts the service only when something uses it (opening NordVPN); Automatic removes the copy |
 | Manual (Trigger Start) | starts when something needs it (an enabled socket, timer or path, like `nordvpnd.socket` or `docker.socket`) |
 | Manual | starts only when you or another service start it |
 | Disabled | masked: never starts. Its sockets/timers are switched off too, and put back if you set it to Manual or Automatic again |

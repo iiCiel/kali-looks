@@ -620,7 +620,8 @@ def _exec_path(execstart):
 
 
 SHOW_PROPS = ["Id", "Description", "LoadState", "ActiveState", "SubState", "UnitFileState", "MainPID",
-              "User", "DynamicUser", "FragmentPath", "TriggeredBy", "ExecStart", "Documentation"]
+              "User", "DynamicUser", "FragmentPath", "TriggeredBy", "ExecStart", "Documentation",
+              "BoundBy", "RequiredBy", "WantedBy"]
 
 
 def _service_from(p, files, user):
@@ -628,9 +629,13 @@ def _service_from(p, files, user):
     state = p.get("UnitFileState") or files.get(unit, "")
     triggers = [t for t in p.get("TriggeredBy", "").split() if t]
     on_triggers = [t for t in triggers if files.get(t, "").startswith("enabled")]
+    # Started at boot by something else that is: a socket that binds or requires its service
+    # (nordvpnd.socket has BindsTo=nordvpnd.service, so nordvpnd starts with it at boot)
+    pulled = [u for k in ("BoundBy", "RequiredBy", "WantedBy") for u in p.get(k, "").split()
+              if not u.endswith(".target") and files.get(u, "").startswith("enabled")]
     if state.startswith("masked"):
         start_type = "Disabled"
-    elif state.startswith(("enabled", "linked")):
+    elif state.startswith(("enabled", "linked")) or pulled:
         start_type = "Automatic"
     elif on_triggers:
         start_type = "Manual (Trigger Start)"
@@ -657,7 +662,7 @@ def _service_from(p, files, user):
     return Service(
         unit=unit, name=name, description=p.get("Description", "") if p.get("Description") != unit else "",
         status=status, start_type=start_type, logon=logon, user=user, file_state=state,
-        triggers=triggers, on_triggers=on_triggers, path=_exec_path(p.get("ExecStart", "")),
+        triggers=triggers, on_triggers=on_triggers, boot_by=pulled, path=_exec_path(p.get("ExecStart", "")),
         fragment=p.get("FragmentPath", ""), pid=int(p.get("MainPID") or 0),
         can_enable=not state.startswith(("static", "indirect", "generated", "transient", "alias")) or state == "",
         core=bool(CORE_SERVICES.match(name)), docs=p.get("Documentation", ""))
@@ -1203,8 +1208,10 @@ def gui(start_tab):
                 form.addRow("Path to executable:", sel(svc.path))
             if svc.fragment:
                 form.addRow("Unit file:", sel(svc.fragment))
+            if svc.boot_by:
+                form.addRow("Started at boot by:", sel(", ".join(svc.boot_by)))
             if svc.triggers:
-                form.addRow("Started by:", sel(", ".join(svc.triggers)))
+                form.addRow("Started on demand by:", sel(", ".join(svc.triggers)))
             form.addRow("Log on as:", sel(svc.logon))
             self.kind = QComboBox()
             self.kind.addItems(START_TYPES)
