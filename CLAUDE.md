@@ -1,0 +1,22 @@
+# Setting up a laptop from this repo (for Claude)
+
+When someone points you at this repo to set up their Kali laptop, do all of this, in order,
+and check each part works before moving on. Run everything as the normal user; scripts ask
+for the password themselves (pkexec / sudo popups) when they need root.
+
+1. **Clone:** `git clone https://github.com/iiCiel/kali-looks.git ~/kali-looks && cd ~/kali-looks && ./looks.sh install`
+2. **Desktop looks** (from a terminal inside the Xfce session):
+   `looks setup xfce`, `looks setup macos`, `looks setup winxp`, `looks setup win7`, then `looks sessions`.
+   Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
+3. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
+   `extras/desktop2/install.sh`. Test: Control Center → Desktop 2 opens a copy on Ctrl+Alt+F8;
+   clicking the button again closes it and deletes its changes.
+4. **ctfmac:** needs Docker (`sudo apt install docker.io && sudo usermod -aG docker $USER`, then log
+   out and in) and the Claude app (`claude-desktop` from Anthropic's apt repo). Then
+   `extras/ctfmac/install.sh` (builds the image, ~10 min, ~13 GB). Test: `ctfmac`, open https://localhost:6901.
+
+Details and troubleshooting: [README.md](README.md), [extras/desktop2](extras/desktop2/README.md),
+[extras/ctfmac](extras/ctfmac/README.md).
+
+**Keeping this repo complete:** any change made to the desktop setup on a laptop goes into this
+repo (scripts, patches, configs), so a fresh laptop set up from it ends up the same.
