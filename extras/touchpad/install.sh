@@ -65,4 +65,5 @@ fi
 if [ -n "${DISPLAY:-}" ] && ! pgrep -u "$(id -u)" -x touchegg >/dev/null; then
   setsid touchegg >/dev/null 2>&1 < /dev/null &
 fi
-echo "Touchpad: tap to click is on, and pinching two fingers zooms (in apps that zoom with Ctrl +/-)."
+echo "Touchpad: tap to click is on, and pinching two fingers magnifies the screen (KDE looks)."
+echo "Touch screen and pen: real touch and palm rejection from your next login."

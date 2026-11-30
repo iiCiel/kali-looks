@@ -14,7 +14,9 @@ if ! fprintd-list "$USER" 2>/dev/null | grep -q -E '^ - #'; then
   echo
   echo "Now save a finger: touch the fingerprint reader each time it asks (about 10 times),"
   echo "lifting your finger in between and moving it a little each time."
-  fprintd-enroll -f right-index-finger
+  # saving a finger needs your password (polkit), which fprintd-enroll can't ask for in a
+  # terminal outside the desktop's own session: pkexec asks right here instead
+  pkexec fprintd-enroll -f right-index-finger "$USER"
 fi
 fprintd-list "$USER"
 echo
