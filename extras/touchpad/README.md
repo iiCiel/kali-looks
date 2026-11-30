@@ -14,7 +14,7 @@ extras/touchpad/install.sh     # asks for your password once
 - **Pinch to zoom**: KWin on X11 has no touchpad gestures, so [Touchégg](https://github.com/JoseExposito/touchegg)
   2.0.18 (the release .deb, checked by SHA-256) turns a two-finger pinch into Ctrl + / Ctrl -
   while your fingers move. That zooms browsers, PDFs, pictures, Dolphin, Konsole, Office...
-  Its settings are in `touchegg.xml` (installed to `~/.config/touchegg/` in every look).
+  Its settings are in `touchegg.conf` (installed to `~/.config/touchegg/` in every look).
   It runs as `touchegg.service` (the part that reads the touchpad) plus a small client at
   login, which shows up in Startup Apps & Services as Touchégg.
 

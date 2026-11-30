@@ -682,6 +682,37 @@ def _instances(user, files):
                   and re.sub(r"@[^@]*\.service$", "@.service", u) in files)
 
 
+SEEN_FILE = IMPACT_DIR / "startup-services.json"
+
+
+def _seen():
+    try:
+        return set(json.loads(SEEN_FILE.read_text()))
+    except (OSError, ValueError):
+        return set()
+
+
+def _mark_startup(services):
+    """A startup service stays in the "Startup services" view after you set it to Manual or
+    stop it (like a switched-off app in Startup apps): every service seen starting at boot or
+    on demand is remembered."""
+    seen = _seen()
+    before = set(seen)
+    for svc in services:
+        key = ("user:" if svc.user else "system:") + svc.unit
+        starts = svc.start_type == "Automatic" or "Trigger" in svc.start_type
+        if starts:
+            seen.add(key)
+        svc.startup = starts or key in seen
+    if seen != before:
+        try:
+            IMPACT_DIR.mkdir(parents=True, exist_ok=True)
+            SEEN_FILE.write_text(json.dumps(sorted(seen), indent=0))
+        except OSError:
+            pass
+    return services
+
+
 def list_services(include_user=True):
     out = []
     for user in ([False, True] if include_user else [False]):
@@ -696,13 +727,13 @@ def list_services(include_user=True):
             if p.get("LoadState") in ("not-found",):
                 continue
             out.append(_service_from(p, files, user))
-    return out
+    return _mark_startup(out)
 
 
 def refresh_service(svc):
     files = _unit_files(svc.user)
     p = _show(svc.user, [svc.unit], SHOW_PROPS)
-    return _service_from(p[0], files, svc.user) if p else svc
+    return _mark_startup([_service_from(p[0], files, svc.user)])[0] if p else svc
 
 
 def service_command(svc, action):
@@ -1145,7 +1176,7 @@ def gui(start_tab):
                 return False
             if self.tab.hide_core.isChecked() and s.core:
                 return False
-            if self.tab.showing.currentIndex() == 0 and not (s.start_type == "Automatic" or "Trigger" in s.start_type):
+            if self.tab.showing.currentIndex() == 0 and not s.startup:
                 return False
             q = self.tab.search.text().strip().lower()
             return not q or q in s.name.lower() or q in s.description.lower()
@@ -1453,7 +1484,7 @@ def cli_list():
               f" {a.id}{'  [component]' if a.component else ''}")
     print("\nStartup services (start at boot or when needed):")
     for s in sorted(list_services(), key=lambda s: (s.core, s.user, s.name.lower())):
-        if s.start_type.startswith("Automatic") or "Trigger" in s.start_type:
+        if s.startup:
             print(f"  {s.start_type:<23} {s.status:<9} {s.name:<34} {s.logon:<13} {s.description[:40]}"
                   f"{'  [core]' if s.core else ''}")
 

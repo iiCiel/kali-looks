@@ -31,11 +31,11 @@ fi
 first=${dirs%% *}
 
 # pinch to zoom
-install -Dm644 "$D/touchegg.xml" "$first/touchegg/touchegg.xml"
+install -Dm644 "$D/touchegg.conf" "$first/touchegg/touchegg.conf"
 for d in $dirs; do
   [ "$d" = "$first" ] && continue
   if [ -L "$d/touchegg" ] || [ ! -e "$d/touchegg" ]; then ln -sfn "$first/touchegg" "$d/touchegg"
-  else install -Dm644 "$D/touchegg.xml" "$d/touchegg/touchegg.xml"; fi
+  else install -Dm644 "$D/touchegg.conf" "$d/touchegg/touchegg.conf"; fi
 done
 
 # tap to click in KDE's Touchpad settings (left alone where you've set it yourself)
