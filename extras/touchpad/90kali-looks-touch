@@ -1,0 +1,3 @@
+# kali-looks: Firefox reads touch screens and touchpads through XInput2 (swipe to scroll,
+# pinch to zoom). Sourced by /etc/X11/Xsession for every X session.
+export MOZ_USE_XINPUT2=1

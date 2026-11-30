@@ -16,4 +16,8 @@ fi
 systemctl enable --now touchegg.service >/dev/null 2>&1
 # tap to click for every session and the login screen
 install -o root -g root -m 644 "$S/41-kali-looks-touchpad.conf" /etc/X11/xorg.conf.d/41-kali-looks-touchpad.conf
-echo "Touchpad: root parts installed"
+# the touch screen: real touch (libinput) instead of the Wacom driver's mouse emulation.
+# After 70-wacom.conf in the folder Xorg reads last, so it wins either way.
+install -o root -g root -m 644 "$S/71-kali-looks-touchscreen.conf" /usr/share/X11/xorg.conf.d/71-kali-looks-touchscreen.conf
+install -o root -g root -m 644 "$S/90kali-looks-touch" /etc/X11/Xsession.d/90kali-looks-touch
+echo "Touchpad and touch screen: root parts installed (the touch screen changes at your next login)"

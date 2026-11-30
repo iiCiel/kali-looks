@@ -8,10 +8,12 @@ for the password themselves (pkexec / sudo popups) when they need root.
 2. **Desktop looks** (from a terminal inside the Xfce session):
    `looks setup xfce`, `looks setup macos`, `looks setup winxp`, `looks setup win7`, then `looks sessions`.
    Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
-3. **Touchpad and Startup Apps & Services:** `extras/touchpad/install.sh` and
-   `extras/startup/install.sh`. Test: tapping the touchpad clicks and a two-finger pinch zooms a
-   web page; `startup-settings` opens (also System Settings > System > Startup Apps & Services) and
-   lists the startup apps and services.
+3. **Touchpad, touch screen, fingerprint and Startup Apps & Services:** `extras/touchpad/install.sh`,
+   `extras/fingerprint/install.sh` (the person touches the reader to save a finger; skip if `lsusb`
+   shows no reader libfprint supports) and `extras/startup/install.sh`. Then log out and in. Test:
+   tapping the touchpad clicks, a two-finger pinch magnifies the screen, swiping the touch screen
+   scrolls a web page, the login screen takes a finger, and `startup-settings` opens (also System
+   Settings > System > Startup Apps & Services).
 4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
    `extras/desktop2/install.sh`. Test: Control Center → Desktop 2 opens a copy on Ctrl+Alt+F8;
    clicking the button again closes it and deletes its changes.
@@ -20,6 +22,7 @@ for the password themselves (pkexec / sudo popups) when they need root.
    `extras/ctfmac/install.sh` (builds the image, ~10 min, ~13 GB). Test: `ctfmac`, open https://localhost:6901.
 
 Details and troubleshooting: [README.md](README.md), [extras/touchpad](extras/touchpad/README.md),
+[extras/fingerprint](extras/fingerprint/README.md),
 [extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md),
 [extras/ctfmac](extras/ctfmac/README.md).
 
