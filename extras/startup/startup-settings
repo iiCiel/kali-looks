@@ -570,7 +570,7 @@ CORE_SERVICES = re.compile(
     r"pcscd|e2scrub|sysstat|ssh-agent|gpg-agent|dirmngr|keyboxd|pipewire|wireplumber|filter-chain|"
     r"plasma-|kde-|kded|kwin|ksmserver|xdg-|gnome-keyring|gcr-|at-spi|appmenu-gtk|drkonqi|"
     r"mpris-proxy|obex|user-session-migration|orca|speech-dispatcher|dbus-broker|graphical-session|"
-    r"kali-looks|chrome-remote-desktop-environment)", re.I)
+    r"kali-looks)", re.I)
 
 START_TYPES = ["Automatic", "Manual", "Disabled"]
 
@@ -663,6 +663,25 @@ def _service_from(p, files, user):
         core=bool(CORE_SERVICES.match(name)), docs=p.get("Documentation", ""))
 
 
+def _instances(user, files):
+    """Services made from a template (chrome-remote-desktop@lola, getty@tty1...): list-unit-files
+    only shows the template, so take the loaded ones and the ones enabled in a .wants folder."""
+    found = set()
+    r = run([*_systemctl(user), "list-units", "--all", "--type=service", "--no-legend", "--plain", "--no-pager"])
+    for line in r.stdout.splitlines():
+        u = line.split()[0] if line.split() else ""
+        if re.match(r"^[^@]+@[^@]+\.service$", u):
+            found.add(u)
+    roots = [CONFIG_HOME / "systemd/user"] if user else [Path("/etc/systemd/system")]
+    for root in roots:
+        for link in root.glob("*.wants/*@*.service"):
+            if not link.name.endswith("@.service"):
+                found.add(link.name)
+    # only instances of templates that are installed, not the app-*@autostart units
+    return sorted(u for u in found if not u.startswith("app-")
+                  and re.sub(r"@[^@]*\.service$", "@.service", u) in files)
+
+
 def list_services(include_user=True):
     out = []
     for user in ([False, True] if include_user else [False]):
@@ -672,6 +691,7 @@ def list_services(include_user=True):
                  and not u.startswith("app-")]
         if user:  # your own services: only the ones that can be turned on or off
             units = [u for u in units if not files[u].startswith(("static", "generated", "transient"))]
+        units += _instances(user, files)
         for p in _show(user, units, SHOW_PROPS):
             if p.get("LoadState") in ("not-found",):
                 continue
