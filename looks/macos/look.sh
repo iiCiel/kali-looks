@@ -41,6 +41,8 @@ look_setup() {
   # Dock magnification as on a Mac: icons near the pointer grow from the Dock's floor
   python3 "$LOOK_DIR/patch-dock-magnify.py" "$MAC_SRC" || warn "Couldn't patch the Dock's magnification"
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
+  # Control Center opens on press, and has Night Shift under Display, as on a Mac
+  python3 "$LOOK_DIR/patch-controlcenter.py" "$MAC_SRC" || warn "Couldn't patch the Control Center"
   log "Installing macOS Tahoe into its session (asks for your password; takes a few minutes)"
   # shellcheck disable=SC2016
   look_root env MTTKDE_NO_CONFIRM=1 MAC_TAHOE_NO_UPDATE_CHECK=true MTTKDE_NO_GRUB_MODIFY=1 \
