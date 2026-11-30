@@ -1,0 +1,4 @@
+# kali-looks: let the person at the laptop read its switches (the hinge's tablet-mode switch,
+# the lid), so kali-looks-tablet knows when the laptop is folded into a tablet.
+# Read-only, and only for whoever is logged in at the laptop (uaccess), like Plasma on Wayland.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", TAG+="uaccess"

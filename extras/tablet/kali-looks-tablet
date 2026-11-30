@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Tablet mode for 2-in-1 laptops on X11, like Windows does it.
+
+  kali-looks-tablet              run (at login, from /etc/xdg/autostart): stays running
+  kali-looks-tablet lock|unlock|toggle   rotation lock (like the Windows quick setting)
+  kali-looks-tablet status
+
+- The pen and the touch screen always point at the laptop's own screen, also with an
+  external monitor plugged in (otherwise they're spread over every screen).
+- Folded back into a tablet or a tent (the hinge's tablet-mode switch): the screen turns
+  with the laptop (the accelerometer, through iio-sensor-proxy), the pen and touch turn
+  with it, the keyboard and touchpad are switched off, and the on-screen keyboard comes
+  up when you tap into a text box. Unfolded: back to normal, keyboard and touchpad on.
+- Without access to the tablet-mode switch, the screen turns whenever the laptop does.
+KWin on X11 does none of this itself (Plasma only rotates screens on Wayland).
+Part of kali-looks (extras/tablet).
+"""
+import fcntl
+import os
+import re
+import select
+import signal
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "kali-looks-tablet"
+LOCK = STATE_DIR / "rotation-lock"
+ROTATIONS = {"normal": "normal", "bottom-up": "inverted", "left-up": "left", "right-up": "right"}
+PEN_TOUCH = re.compile(r"(pen|stylus|eraser|finger|touch ?screen|touch$|wacom.*touch)", re.I)
+NOT_PEN_TOUCH = re.compile(r"touchpad|mouse|keyboard|xtest|ydotool", re.I)
+EV_SW, SW_TABLET_MODE = 0x05, 0x01
+EVIOCGSW = (2 << 30) | (8 << 16) | (ord("E") << 8) | 0x1B  # EVIOCGSW(8)
+
+
+def log(*a):
+    print("kali-looks-tablet:", *a, flush=True)
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True)
+
+
+def internal_output():
+    out = run("xrandr", "--current").stdout
+    for line in out.splitlines():
+        m = re.match(r"^(\S+) connected", line)
+        if m and re.match(r"(eDP|LVDS|DSI)", m.group(1)):
+            return m.group(1), line
+    return None, ""
+
+
+def pen_touch_devices():
+    names = run("xinput", "list", "--name-only").stdout.splitlines()
+    return [n.strip() for n in names if PEN_TOUCH.search(n) and not NOT_PEN_TOUCH.search(n)]
+
+
+def builtin_inputs():
+    """The laptop's own keyboard and touchpad (switched off in tablet mode)."""
+    names = [n.strip() for n in run("xinput", "list", "--name-only").stdout.splitlines()]
+    pads = [n for n in names if re.search(r"touchpad", n, re.I)]
+    # a touchpad's buttons often come as a second "... Mouse" device of the same chip
+    prefixes = [n[: -len(" Touchpad")] for n in pads if n.endswith(" Touchpad")]
+    return [n for n in names if n == "AT Translated Set 2 keyboard" or n in pads
+            or any(n.startswith(p + " ") for p in prefixes)]
+
+
+def map_inputs(output):
+    for d in pen_touch_devices():
+        run("xinput", "map-to-output", d, output)
+
+
+def find_switch():
+    for ev in sorted(Path("/sys/class/input").glob("event*")):
+        try:
+            name = (ev / "device/name").read_text().strip()
+            caps = (ev / "device/capabilities/sw").read_text().split()
+        except OSError:
+            continue
+        # SW_TABLET_MODE is bit 1 of the switch capabilities
+        if caps and int(caps[-1], 16) & (1 << SW_TABLET_MODE):
+            path = f"/dev/input/{ev.name}"
+            if os.access(path, os.R_OK):
+                return path, name
+            log(f"tablet-mode switch {name} ({path}) isn't readable; install.sh adds a udev rule for it")
+    return None, None
+
+
+def switch_state(fd):
+    buf = bytearray(8)
+    fcntl.ioctl(fd, EVIOCGSW, buf)
+    return bool(buf[0] & (1 << SW_TABLET_MODE))
+
+
+class Tablet:
+    def __init__(self):
+        self.orientation = "normal"
+        self.tablet = None          # None: no switch, rotate whenever the laptop turns
+        self.applied = None
+        self.layout = None
+        self.onboard = None
+        self.disabled = []
+
+    def locked(self):
+        return LOCK.exists()
+
+    def apply(self, force=False):
+        out, line = internal_output()
+        if not out:
+            return
+        want = "normal"
+        if self.tablet is not False and not self.locked():
+            want = ROTATIONS.get(self.orientation, "normal")
+        if want != self.applied or force:
+            m = re.search(r"\+\d+\+\d+ (left|inverted|right) \(", line)
+            cur = m.group(1) if m else "normal"
+            if cur != want or force:
+                run("xrandr", "--output", out, "--rotate", want)
+            self.applied = want
+            log(f"screen {out}: {want}")
+        map_inputs(out)
+        self.layout = run("xrandr", "--current").stdout
+
+    def set_tablet(self, on):
+        if on == self.tablet:
+            return
+        self.tablet = on
+        log("tablet mode" if on else "laptop mode")
+        if on:
+            self.disabled = builtin_inputs()
+            for d in self.disabled:
+                run("xinput", "disable", d)
+            run("gsettings", "set", "org.onboard.auto-show", "enabled", "true")
+            if self.onboard is None or self.onboard.poll() is not None:
+                try:
+                    self.onboard = subprocess.Popen(["onboard"], stdout=subprocess.DEVNULL,
+                                                    stderr=subprocess.DEVNULL)
+                except OSError:
+                    self.onboard = None
+        else:
+            self.restore_inputs()
+            if self.onboard is not None and self.onboard.poll() is None:
+                self.onboard.terminate()
+            self.onboard = None
+        self.apply()
+
+    def restore_inputs(self):
+        for d in self.disabled or builtin_inputs():
+            run("xinput", "enable", d)
+        self.disabled = []
+
+    def layout_changed(self):
+        return run("xrandr", "--current").stdout != self.layout
+
+
+def main():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if len(sys.argv) > 1:
+        cmd = sys.argv[1]
+        if cmd == "lock" or (cmd == "toggle" and not LOCK.exists()):
+            LOCK.touch()
+            print("Rotation locked")
+        elif cmd in ("unlock", "toggle"):
+            LOCK.unlink(missing_ok=True)
+            print("Rotation unlocked")
+        elif cmd == "status":
+            print("rotation", "locked" if LOCK.exists() else "unlocked")
+            return 0
+        else:
+            print(__doc__)
+            return 2
+        subprocess.run(["pkill", "-USR1", "-u", str(os.getuid()), "-f", "kali-looks-tablet$"])
+        return 0
+
+    if not os.environ.get("DISPLAY"):
+        log("no DISPLAY: not an X session")
+        return 0
+    t = Tablet()
+    wake = []
+
+    def on_signal(signum, _frame):
+        if signum == signal.SIGUSR1:
+            wake.append(1)
+        else:
+            t.restore_inputs()
+            sys.exit(0)
+    signal.signal(signal.SIGUSR1, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGINT, on_signal)
+
+    path, name = find_switch()
+    sw = None
+    if path:
+        sw = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        t.set_tablet(switch_state(sw))
+        log(f"tablet-mode switch: {name}")
+    sensor = subprocess.Popen(["monitor-sensor", "--accel"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, bufsize=1)
+    t.apply(force=True)
+    fds = [sensor.stdout] + ([sw] if sw is not None else [])
+    try:
+        while True:
+            try:
+                ready, _, _ = select.select(fds, [], [], 5)
+            except InterruptedError:
+                ready = []
+            if wake:
+                wake.clear()
+                t.apply()
+            for f in ready:
+                if f is sensor.stdout:
+                    line = sensor.stdout.readline()
+                    if not line:
+                        log("iio-sensor-proxy went away")
+                        fds.remove(sensor.stdout)
+                        continue
+                    m = re.search(r"orientation(?: changed)?: (\S+)", line)
+                    if m and m.group(1) in ROTATIONS:
+                        t.orientation = m.group(1)
+                        t.apply()
+                else:
+                    data = os.read(sw, 24 * 16)
+                    for i in range(0, len(data) - 23, 24):
+                        _s, _us, typ, code, val = struct.unpack("llHHi", data[i:i + 24])
+                        if typ == EV_SW and code == SW_TABLET_MODE:
+                            t.set_tablet(bool(val))
+            if not ready and t.layout_changed():
+                t.apply(force=False)  # a monitor came or went: point pen and touch again
+    finally:
+        t.restore_inputs()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tablet mode
+Comment=Turns the screen with the laptop in tablet mode and keeps the pen and touch screen on the laptop's screen (kali-looks)
+Exec=sh -c 'if [ -x "$HOME/.local/bin/kali-looks-tablet" ]; then exec "$HOME/.local/bin/kali-looks-tablet"; fi'
+Icon=input-tablet
+NoDisplay=true
+X-KDE-autostart-phase=2
