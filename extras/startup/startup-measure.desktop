@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Startup impact
+Comment=Measures what each startup app costs in the first minute after login (Startup Apps & Services)
+Exec=sh -c 'if [ -x "$HOME/.local/bin/startup-settings" ]; then exec "$HOME/.local/bin/startup-settings" --measure; fi'
+NoDisplay=true
+X-KDE-autostart-phase=2

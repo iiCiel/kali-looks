@@ -522,7 +522,8 @@ reset_portals() { # reset_portals stop|restart
   local u=(xdg-desktop-portal.service xdg-desktop-portal-gtk.service
            plasma-xdg-desktop-portal-kde.service xdg-desktop-portal-kde.service)
   if [[ $1 == stop ]]; then systemctl --user stop "${u[@]}" 2>/dev/null || true
-  else systemctl --user stop "${u[@]:1}" 2>/dev/null; systemctl --user try-restart "${u[0]}" 2>/dev/null || true; fi
+  # (|| true: one of them not installed makes stop exit 5, which ended session-start here)
+  else systemctl --user stop "${u[@]:1}" 2>/dev/null || true; systemctl --user try-restart "${u[0]}" 2>/dev/null || true; fi
 }
 
 # The look's own wallpaper (LOOK_WALLPAPER in its look.sh), with ~ and $HOME filled in.

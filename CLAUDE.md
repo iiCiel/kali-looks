@@ -8,14 +8,19 @@ for the password themselves (pkexec / sudo popups) when they need root.
 2. **Desktop looks** (from a terminal inside the Xfce session):
    `looks setup xfce`, `looks setup macos`, `looks setup winxp`, `looks setup win7`, then `looks sessions`.
    Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
-3. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
+3. **Touchpad and Startup Apps & Services:** `extras/touchpad/install.sh` and
+   `extras/startup/install.sh`. Test: tapping the touchpad clicks and a two-finger pinch zooms a
+   web page; `startup-settings` opens (also System Settings > System > Startup Apps & Services) and
+   lists the startup apps and services.
+4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
    `extras/desktop2/install.sh`. Test: Control Center → Desktop 2 opens a copy on Ctrl+Alt+F8;
    clicking the button again closes it and deletes its changes.
-4. **ctfmac:** needs Docker (`sudo apt install docker.io && sudo usermod -aG docker $USER`, then log
+5. **ctfmac:** needs Docker (`sudo apt install docker.io && sudo usermod -aG docker $USER`, then log
    out and in) and the Claude app (`claude-desktop` from Anthropic's apt repo). Then
    `extras/ctfmac/install.sh` (builds the image, ~10 min, ~13 GB). Test: `ctfmac`, open https://localhost:6901.
 
-Details and troubleshooting: [README.md](README.md), [extras/desktop2](extras/desktop2/README.md),
+Details and troubleshooting: [README.md](README.md), [extras/touchpad](extras/touchpad/README.md),
+[extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md),
 [extras/ctfmac](extras/ctfmac/README.md).
 
 **Keeping this repo complete:** any change made to the desktop setup on a laptop goes into this

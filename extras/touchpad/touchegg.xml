@@ -1,0 +1,29 @@
+<touchégg>
+  <!-- kali-looks: pinch with two fingers on the touchpad to zoom, in every app that
+       zooms with Ctrl + / Ctrl - (browsers, PDFs, pictures, files, terminals, Office...).
+       Touchégg sends the keys while the fingers move, so the zoom follows the pinch. -->
+  <settings>
+    <property name="animation_delay">150</property>
+    <property name="action_execute_threshold">20</property>
+    <property name="color">auto</property>
+    <property name="borderColor">auto</property>
+  </settings>
+  <application name="All">
+    <gesture type="PINCH" fingers="2" direction="OUT">
+      <action type="SEND_KEYS">
+        <repeat>true</repeat>
+        <modifiers>Control_L</modifiers>
+        <keys>KP_Add</keys>
+        <decreaseKeys>KP_Subtract</decreaseKeys>
+      </action>
+    </gesture>
+    <gesture type="PINCH" fingers="2" direction="IN">
+      <action type="SEND_KEYS">
+        <repeat>true</repeat>
+        <modifiers>Control_L</modifiers>
+        <keys>KP_Subtract</keys>
+        <decreaseKeys>KP_Add</decreaseKeys>
+      </action>
+    </gesture>
+  </application>
+</touchégg>

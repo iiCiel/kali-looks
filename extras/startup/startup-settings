@@ -1,0 +1,1461 @@
+#!/usr/bin/env python3
+"""Startup apps and services: what starts when you log in and when the laptop boots, each
+with a switch to turn it on or off. Like Windows' Settings > Apps > Startup and Services.
+
+  startup-settings                 open the window on Startup apps
+  startup-settings services        open it on Services
+  startup-settings --list          print the startup apps and startup services
+  startup-settings --app ID on|off [--this-look]   turn a startup app on or off
+  startup-settings --measure       record what each startup app costs at login (runs at login)
+
+Startup apps are the XDG autostart entries of the look you're in (each kali-looks look has
+its own ~/.config). Turning one off writes Hidden=true into your own copy in
+~/.config/autostart, the same way Xfce's "Session and Startup" does, which Plasma, Xfce and
+systemd's autostart generator all honour. Services are systemd units; changing a system
+service goes through kali-looks-startup-root (one password, kept for a few minutes).
+Part of kali-looks (extras/startup).
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+LOOKS_CFG = DATA_HOME / "kali-looks" / "config"
+IMPACT_DIR = DATA_HOME / "startup-settings"
+ROOT_HELPER = "/usr/local/sbin/kali-looks-startup-root"
+LOOK_TITLES = {"base": "macOS (Xfce)", "macos": "macOS Tahoe", "winxp": "Windows XP", "win7": "Windows 7"}
+USER = os.environ.get("USER") or HOME.name
+
+# Microsoft's startup impact rules (support.microsoft.com/help/5022092): CPU time and disk
+# read during the first minute after login.
+LOW_CPU_MS, LOW_DISK_KB = 300, 292
+HIGH_CPU_MS, HIGH_DISK_KB = 1000, 3 * 1024
+
+
+def run(cmd, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, "", str(e))
+
+
+def truthy(v):
+    return str(v).strip().lower() in ("true", "1", "yes")
+
+
+# ---- looks -------------------------------------------------------------------------
+
+def current_look():
+    real = Path(os.path.realpath(CONFIG_HOME))
+    return real.name if real.parent == LOOKS_CFG else ""
+
+
+def look_title(look):
+    return LOOK_TITLES.get(look, look.capitalize() if look else "this desktop")
+
+
+def look_desktops(look):
+    """The XDG_CURRENT_DESKTOP names a look's session has (for OnlyShowIn/NotShowIn)."""
+    if look == current_look() or not look:
+        names = [d for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if d]
+        if names:
+            return names
+    return ["XFCE"] if look == "base" else ["KDE"]
+
+
+def look_dirs():
+    """[(look, its config folder)], the look you're in first."""
+    cur = current_look()
+    if not cur:
+        return [("", CONFIG_HOME)]
+    out = [(cur, LOOKS_CFG / cur)]
+    for look in LOOK_TITLES:
+        d = LOOKS_CFG / look
+        if look != cur and d.is_dir():
+            out.append((look, d))
+    return out
+
+
+# ---- desktop entries ---------------------------------------------------------------
+
+LANGS = []
+for _l in (os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "").split(".")[0:1]:
+    if _l and _l not in ("C", "POSIX"):
+        LANGS = [_l, _l.split("_")[0]]
+
+
+def read_entry(path):
+    try:
+        text = Path(path).read_text(errors="replace")
+    except OSError:
+        return None
+    d, group = {}, None
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("["):
+            group = s
+            continue
+        if group == "[Desktop Entry]" and "=" in s:
+            k, v = s.split("=", 1)
+            d.setdefault(k.strip(), v.strip())
+    return d
+
+
+def localized(d, key):
+    for lang in LANGS:
+        if f"{key}[{lang}]" in d:
+            return d[f"{key}[{lang}]"]
+    return d.get(key, "")
+
+
+def set_keys(path, changes):
+    """Set (value) or remove (None) keys in a desktop file's [Desktop Entry] group."""
+    lines = Path(path).read_text(errors="replace").splitlines()
+    out, group, seen, insert_at = [], None, set(), None
+    for line in lines:
+        s = line.strip()
+        if s.startswith("["):
+            if group == "[Desktop Entry]":
+                insert_at = len(out)
+            group = s
+            out.append(line)
+            continue
+        if group == "[Desktop Entry]" and "=" in s and not s.startswith("#"):
+            k = s.split("=", 1)[0].strip()
+            if k in changes:
+                seen.add(k)
+                if changes[k] is not None:
+                    out.append(f"{k}={changes[k]}")
+                continue
+        out.append(line)
+    if insert_at is None:
+        insert_at = len(out)
+        while insert_at > 0 and not out[insert_at - 1].strip():
+            insert_at -= 1
+    new = [f"{k}={v}" for k, v in changes.items() if k not in seen and v is not None]
+    out[insert_at:insert_at] = new
+    Path(path).write_text("\n".join(out) + "\n")
+
+
+def exec_program(cmd):
+    """The program an Exec= line runs (skipping env and VAR=value)."""
+    try:
+        argv = shlex.split(cmd)
+    except ValueError:
+        argv = cmd.split()
+    while argv and (argv[0] == "env" or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0])):
+        argv.pop(0)
+    if argv and argv[0] in ("sh", "bash", "/bin/sh", "/bin/bash") and len(argv) > 2 and argv[1] == "-c":
+        return exec_program(argv[2])
+    return argv[0] if argv else ""
+
+
+def which(prog):
+    if not prog:
+        return None
+    if prog.startswith("/"):
+        return prog if os.access(prog, os.X_OK) else None
+    return shutil.which(prog)
+
+
+def system_autostart_dirs():
+    dirs = [d for d in os.environ.get("XDG_CONFIG_DIRS", "/etc/xdg").split(":") if d]
+    if "/etc/xdg" not in dirs:
+        dirs.append("/etc/xdg")
+    return [Path(d) / "autostart" for d in dirs]
+
+
+# ---- who made it (Windows' "Publisher") --------------------------------------------
+
+_PKG_CACHE = {}
+
+
+def packages_of(paths):
+    """{path: package} for the files dpkg knows about (one dpkg-query call)."""
+    todo = [p for p in {str(p) for p in paths if p} if p not in _PKG_CACHE]
+    if todo:
+        for p in todo:
+            _PKG_CACHE[p] = None
+        r = run(["dpkg-query", "-S", *todo])
+        for line in r.stdout.splitlines():
+            if ": " not in line:
+                continue
+            pkgs, path = line.split(": ", 1)
+            if path in _PKG_CACHE:
+                _PKG_CACHE[path] = pkgs.split(",")[0].split(":")[0].strip()
+    return {p: _PKG_CACHE.get(str(p)) for p in paths if p}
+
+
+_PUB_CACHE = {}
+KNOWN_HOSTS = [("kde.org", "KDE"), ("gnome.org", "GNOME"), ("xfce.org", "Xfce"), ("kali.org", "Kali Linux"),
+               ("freedesktop.org", "freedesktop.org"), ("debian.org", "Debian"), ("mozilla.org", "Mozilla"),
+               ("google.com", "Google"), ("nordvpn.com", "NordVPN"), ("valvesoftware.com", "Valve"),
+               ("steampowered.com", "Valve"), ("docker.com", "Docker"), ("tailscale.com", "Tailscale")]
+CODE_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "sourceforge.net", "launchpad.net",
+              "salsa.debian.org", "gitlab.freedesktop.org", "gitlab.gnome.org", "invent.kde.org")
+
+
+def publishers(pkgs):
+    todo = [p for p in set(pkgs) if p and p not in _PUB_CACHE]
+    if todo:
+        r = run(["dpkg-query", "-W", "-f=${Package}\t${Homepage}\t${Maintainer}\n", *todo])
+        for line in r.stdout.splitlines():
+            name, home, maint = (line.split("\t") + ["", ""])[:3]
+            pub = ""
+            m = re.match(r"https?://([^/]+)(/[^/?#]+)?", home)
+            if m:
+                host = m.group(1).removeprefix("www.")
+                pub = next((n for h, n in KNOWN_HOSTS if host == h or host.endswith("." + h)), host)
+                if pub == host and host in CODE_HOSTS and m.group(2):
+                    pub = m.group(2)[1:]
+            if not pub and maint:
+                pub = re.sub(r"\s*<.*", "", maint)
+            _PUB_CACHE[name] = pub
+    return {p: _PUB_CACHE.get(p, "") for p in pkgs if p}
+
+
+# ---- startup apps ------------------------------------------------------------------
+
+COMPONENT_IDS = re.compile(
+    r"^(at-spi|gnome-keyring|polkit|pam_kwallet|xdg-user-dirs|user-dirs|pkcs11|xembedsniproxy|"
+    r"gmenudbusmenuproxy|kaccess|kglobalacceld|powerdevil|uac-polkit|org\.kde\.plasma|geoclue|"
+    r"kali-|xfsettingsd|xfce4-notifyd|xfce4-power-manager|xfce4-screensaver|xfce-disable|xiccd|"
+    r"picom|cupertino-xfce|fix-old-genmon|x-atpootb|baloo|onboard|orca|nm-applet|xcape|"
+    r"mac-tahoe-liquid-kde-gtk-sync|kde-xp-suite|startup-settings)")
+GNOME_EARLY = {"Initialization", "PreDisplayServer", "DisplayServer", "WindowManager", "Panel", "Desktop"}
+
+
+class StartupApp:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def __repr__(self):
+        return f"<{self.id} {'on' if self.enabled else 'off'}>"
+
+
+def masked_autostart_units():
+    """Generated autostart units you've masked (systemd --user), for the look you're in."""
+    r = run(["systemctl", "--user", "list-unit-files", "--no-legend", "--plain", "app-*@autostart.service"])
+    out = set()
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if len(f) >= 2 and f[1].startswith("masked"):
+            out.add(f[0])
+    return out
+
+
+def kde_condition(cfg, cond):
+    """X-KDE-autostart-condition=file:group:key:default, read from the look's config."""
+    parts = cond.split(":")
+    if len(parts) != 4:
+        return True
+    fname, group, key, default = parts
+    value, cur = None, None
+    try:
+        for line in (cfg / fname).read_text(errors="replace").splitlines():
+            t = line.strip()
+            if t.startswith("["):
+                cur = t[1:-1]
+            elif cur == group and "=" in t and t.split("=", 1)[0].strip() == key:
+                value = t.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return truthy(value if value is not None else default)
+
+
+def autostart_unit(app_id):
+    stem = app_id.removesuffix(".desktop")
+    r = run(["systemd-escape", stem])
+    return f"app-{(r.stdout.strip() or stem)}@autostart.service"
+
+
+def list_apps(look=None, cfg=None):
+    """The startup apps of a look (default: the one you're in)."""
+    if cfg is None:
+        look, cfg = look_dirs()[0]
+    desktops = set(look_desktops(look))
+    user_dir = Path(cfg) / "autostart"
+    sys_dirs = system_autostart_dirs()
+    ids = set()
+    for d in [user_dir, *sys_dirs]:
+        if d.is_dir():
+            ids.update(p.name for p in d.glob("*.desktop"))
+    masked = masked_autostart_units() if look == current_look() else set()
+    apps = []
+    for app_id in sorted(ids):
+        upath = user_dir / app_id
+        spath = next((d / app_id for d in sys_dirs if (d / app_id).is_file()), None)
+        ue = read_entry(upath) if upath.is_file() else None
+        se = read_entry(spath) if spath else None
+        full_user = ue is not None and "Exec" in ue
+        info = ue if full_user else se
+        if info is None or info.get("Type", "Application") != "Application":
+            continue
+        only = {x for x in info.get("OnlyShowIn", "").split(";") if x}
+        nots = {x for x in info.get("NotShowIn", "").split(";") if x}
+        if (only and not only & desktops) or nots & desktops:
+            continue
+        tryexec = info.get("TryExec")
+        if tryexec and not which(tryexec):
+            continue
+        cond = info.get("X-KDE-autostart-condition", "")
+        if cond and "KDE" in desktops and not kde_condition(Path(cfg), cond):
+            continue  # turned off in the app's own settings: it won't start either way
+        effective = ue if ue is not None else se
+        enabled = (not truthy(effective.get("Hidden", "false")) and "Exec" in effective
+                   and effective.get("X-GNOME-Autostart-enabled", "true").lower() != "false")
+        if autostart_unit(app_id) in masked:
+            enabled = False
+        marker = (ue or {}).get("X-KaliLooks", "")
+        component = bool(
+            truthy(info.get("X-systemd-skip", "false"))
+            or (truthy(info.get("NoDisplay", "false")) and not full_user)
+            or info.get("X-KDE-autostart-phase", "2") in ("0", "1")
+            or info.get("X-GNOME-Autostart-Phase") in GNOME_EARLY
+            or COMPONENT_IDS.match(app_id) or marker)
+        prog = exec_program(info.get("Exec", ""))
+        apps.append(StartupApp(
+            id=app_id, name=localized(info, "Name") or app_id.removesuffix(".desktop"),
+            comment=localized(info, "Comment") or localized(info, "GenericName"),
+            icon=info.get("Icon", ""), exec=info.get("Exec", ""), program=which(prog) or prog,
+            user_path=upath if ue is not None else None, system_path=spath,
+            source=upath if full_user else spath, enabled=enabled, component=component,
+            marker=marker, removable=full_user and spath is None, look=look, cfg=Path(cfg),
+            publisher="", impact=None))
+    # publishers: the package that owns the program, else the one that owns the entry
+    owners = packages_of([a.program for a in apps if str(a.program).startswith("/")]
+                         + [a.system_path for a in apps if a.system_path])
+    pubs = publishers([p for p in owners.values() if p])
+    impact = load_impact(look)
+    for a in apps:
+        pkg = (owners.get(str(a.system_path)) if a.system_path else None) or owners.get(str(a.program))
+        if pkg:
+            a.publisher = pubs.get(pkg) or pkg
+        elif a.marker or "kali-looks" in a.exec or "/.local/bin/looks" in a.exec:
+            a.publisher = "kali-looks"
+        elif "mac-tahoe" in a.exec or "mac-tahoe" in a.id:
+            a.publisher = "MacTahoe Liquid KDE"
+        elif a.source and str(a.source).startswith(str(HOME)):
+            a.publisher = "Added by you" if a.removable else ""
+        a.impact = impact.get(a.id)
+    return apps
+
+
+def _write_minimal_hidden(path, app_id):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"[Desktop Entry]\nType=Application\nName={app_id.removesuffix('.desktop')}\n"
+                    "Hidden=true\nX-StartupSettings=off\n")
+
+
+def set_app_enabled(app_id, on, all_looks=True):
+    """Turn a startup app on or off in the look you're in (and, with all_looks, in every
+    other look it belongs to). Returns the looks changed."""
+    changed = []
+    for i, (look, cfg) in enumerate(look_dirs()):
+        if i > 0 and not all_looks:
+            break
+        app = next((a for a in list_apps(look, cfg) if a.id == app_id), None)
+        if app is None:
+            continue
+        if i > 0 and (app.marker or app.component):
+            continue  # part of that look's own desktop: only changed from inside it
+        upath = Path(cfg) / "autostart" / app_id
+        ue = read_entry(upath) if upath.is_file() else None
+        if on:
+            se = read_entry(app.system_path) if app.system_path else None
+            sys_off = se is not None and (truthy(se.get("Hidden", "false"))
+                                          or se.get("X-GNOME-Autostart-enabled", "").lower() == "false")
+            if ue is not None and "Exec" in ue:
+                set_keys(upath, {"Hidden": None, "X-GNOME-Autostart-enabled":
+                                 "true" if "X-GNOME-Autostart-enabled" in ue else None})
+            elif se is not None and (sys_off or app.marker):
+                # a copy of its own that runs: kali-looks leaves files without its marker
+                # alone, and an entry its package ships turned off needs a copy turned on
+                upath.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(app.system_path, upath)
+                set_keys(upath, {"Hidden": None, "X-GNOME-Autostart-enabled":
+                                 "true" if "X-GNOME-Autostart-enabled" in se else None})
+            elif ue is not None:
+                upath.unlink()  # our "off" note over the system entry
+            unit = autostart_unit(app_id)
+            if look == current_look() or not current_look():
+                run(["systemctl", "--user", "unmask", unit])
+            else:
+                mask = Path(cfg) / "systemd" / "user" / unit
+                if mask.is_symlink() and os.readlink(mask) == "/dev/null":
+                    mask.unlink()
+        else:
+            if ue is not None:
+                set_keys(upath, {"Hidden": "true"})
+            else:
+                _write_minimal_hidden(upath, app_id)
+        changed.append(look)
+    if changed and current_look() in changed or not current_look():
+        run(["systemctl", "--user", "daemon-reload"])
+    return changed
+
+
+def add_app(desktop_file, all_looks=True):
+    """Start an installed app at login (a copy of its .desktop file in autostart)."""
+    src = Path(desktop_file)
+    added = []
+    for i, (look, cfg) in enumerate(look_dirs()):
+        if i > 0 and not all_looks:
+            break
+        dst = Path(cfg) / "autostart" / src.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        set_keys(dst, {"Hidden": None, "NoDisplay": None, "X-GNOME-Autostart-enabled": None,
+                       "X-StartupSettings": "added"})
+        added.append(look)
+    run(["systemctl", "--user", "daemon-reload"])
+    return added
+
+
+def remove_app(app_id, all_looks=True):
+    for i, (look, cfg) in enumerate(look_dirs()):
+        if i > 0 and not all_looks:
+            break
+        p = Path(cfg) / "autostart" / app_id
+        sysp = next((d / app_id for d in system_autostart_dirs() if (d / app_id).is_file()), None)
+        if p.is_file() and sysp is None:
+            p.unlink()
+    run(["systemctl", "--user", "daemon-reload"])
+
+
+# ---- startup impact ----------------------------------------------------------------
+
+def impact_file(look):
+    return IMPACT_DIR / f"impact-{look or 'desktop'}.json"
+
+
+def load_impact(look):
+    try:
+        return json.loads(impact_file(look).read_text()).get("apps", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def impact_label(app):
+    if not app.enabled:
+        return "No impact"
+    m = app.impact
+    if not m:
+        return "Not measured"
+    cpu, disk = m.get("cpu_ms", 0), m.get("disk_kb", 0)
+    if cpu < LOW_CPU_MS and disk < LOW_DISK_KB:
+        return "Low impact"
+    if cpu < HIGH_CPU_MS and disk < HIGH_DISK_KB:
+        return "Medium impact"
+    return "High impact"
+
+
+IMPACT_ORDER = {"High impact": 0, "Medium impact": 1, "Low impact": 2, "Not measured": 3, "No impact": 4}
+
+
+def _proc_io_kb(pids):
+    kb = 0
+    for pid in pids:
+        try:
+            for line in open(f"/proc/{pid}/io"):
+                if line.startswith("read_bytes:"):
+                    kb += int(line.split()[1]) // 1024
+        except (OSError, ValueError):
+            pass
+    return kb
+
+
+def _proc_cpu_ms(pid):
+    try:
+        f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        return (int(f[11]) + int(f[12]) + int(f[13]) + int(f[14])) * 1000 // os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _proc_start_s(pid):
+    try:
+        f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+        return int(f[19]) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def measure(window_s=60, poll_s=5, total_s=100):
+    """At login: CPU time and disk read of each startup app over its first minute, the same
+    measure Windows uses for "startup impact". Plasma runs every autostart entry as a
+    systemd unit (app-<id>@autostart.service), measured through its cgroup; elsewhere
+    (Xfce) the app's processes are found by program name."""
+    look = current_look()
+    apps = {a.id: a for a in list_apps() if a.enabled}
+    unit_of = {autostart_unit(i): i for i in apps}
+    cg_root = Path("/sys/fs/cgroup")
+    result, start = {}, time.monotonic()
+    session_start = float(open("/proc/uptime").read().split()[0])  # seconds since boot
+    while time.monotonic() - start < total_s:
+        r = run(["systemctl", "--user", "show", "-p", "Id,ControlGroup,ExecMainStartTimestampMonotonic,CPUUsageNSec",
+                 *unit_of.keys()])
+        now_mono = time.clock_gettime(time.CLOCK_MONOTONIC)
+        now_boot = float(open("/proc/uptime").read().split()[0])
+        for block in r.stdout.split("\n\n"):
+            p = dict(l.split("=", 1) for l in block.splitlines() if "=" in l)
+            app_id = unit_of.get(p.get("Id", ""))
+            started = int(p.get("ExecMainStartTimestampMonotonic") or 0) / 1e6
+            if not app_id or not started or now_mono - started > window_s:
+                continue
+            cg = cg_root / p.get("ControlGroup", "").lstrip("/")
+            pids = []
+            try:
+                pids = (cg / "cgroup.procs").read_text().split()
+                cpu = int(next(l for l in (cg / "cpu.stat").read_text().splitlines()
+                               if l.startswith("usage_usec")).split()[1]) // 1000
+            except (OSError, StopIteration, ValueError):
+                cpu = int(p.get("CPUUsageNSec") or 0) // 1_000_000 if (p.get("CPUUsageNSec") or "").isdigit() else 0
+            prev = result.get(app_id, {})
+            result[app_id] = {"cpu_ms": max(cpu, prev.get("cpu_ms", 0)),
+                              "disk_kb": max(_proc_io_kb(pids), prev.get("disk_kb", 0))}
+        # apps not run through systemd: their processes, by program name
+        for app_id, a in apps.items():
+            if autostart_unit(app_id) in r.stdout and app_id in result:
+                continue
+            name = os.path.basename(str(a.program))[:15]
+            if not name:
+                continue
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    comm = open(f"/proc/{pid}/comm").read().strip()
+                    if os.stat(f"/proc/{pid}").st_uid != os.getuid() or comm != name:
+                        continue
+                except OSError:
+                    continue
+                st = _proc_start_s(pid)
+                if st is None or st < session_start - 120 or now_boot - st > window_s:
+                    continue
+                prev = result.get(app_id, {})
+                result[app_id] = {"cpu_ms": max(_proc_cpu_ms(pid), prev.get("cpu_ms", 0)),
+                                  "disk_kb": max(_proc_io_kb([pid]), prev.get("disk_kb", 0))}
+        time.sleep(poll_s)
+    IMPACT_DIR.mkdir(parents=True, exist_ok=True)
+    old = {}
+    try:
+        old = json.loads(impact_file(look).read_text()).get("apps", {})
+    except (OSError, ValueError):
+        pass
+    old.update(result)
+    impact_file(look).write_text(json.dumps({"measured": time.strftime("%Y-%m-%d %H:%M"), "apps": old}, indent=1))
+    return result
+
+
+# ---- services ----------------------------------------------------------------------
+
+CORE_SERVICES = re.compile(
+    r"^(systemd-|dbus|getty|serial-getty|console-|container-getty|user@|user-runtime-dir|polkit|udev|"
+    r"modprobe@|kmod|emergency|rescue|plymouth|keyboard-setup|apparmor|e2scrub|fstrim|apt-daily|"
+    r"dpkg-db-backup|logrotate|man-db|sddm|lightdm|gdm|display-manager|networking|ifupdown|alsa-|"
+    r"procps|rc-local|grub-|debug-shell|regenerate-ssh-host-keys|sshd-keygen|haveged|accounts-daemon|"
+    r"rtkit|upower|udisks2|wpa_supplicant|NetworkManager|plocate|switcheroo|power-profiles|tpm|"
+    r"blk-availability|lvm2|mdadm|cryptdisks|cron|anacron|rsyslog|sudo|screen-cleanup|initrd|quota|"
+    r"ldconfig|kexec|halt|poweroff|reboot|suspend|hibernate|hybrid-sleep|sleep|uuidd|phpsessionclean|"
+    r"pcscd|e2scrub|sysstat|ssh-agent|gpg-agent|dirmngr|keyboxd|pipewire|wireplumber|filter-chain|"
+    r"plasma-|kde-|kded|kwin|ksmserver|xdg-|gnome-keyring|gcr-|at-spi|appmenu-gtk|drkonqi|"
+    r"mpris-proxy|obex|user-session-migration|orca|speech-dispatcher|dbus-broker|graphical-session|"
+    r"kali-looks|chrome-remote-desktop-environment)", re.I)
+
+START_TYPES = ["Automatic", "Manual", "Disabled"]
+
+
+class Service:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def __repr__(self):
+        return f"<{self.unit} {self.start_type} {self.status}>"
+
+
+def _systemctl(user):
+    return ["systemctl", "--user"] if user else ["systemctl"]
+
+
+def _unit_files(user):
+    r = run([*_systemctl(user), "list-unit-files", "--no-legend", "--plain", "--no-pager",
+             "--type=service,socket,timer,path"])
+    files = {}
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if len(f) >= 2:
+            files[f[0]] = f[1]
+    return files
+
+
+def _show(user, units, props):
+    if not units:
+        return []
+    r = run([*_systemctl(user), "show", "-p", ",".join(props), "--", *units])
+    out = []
+    for block in r.stdout.split("\n\n"):
+        p = {}
+        for line in block.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                p[k] = v
+        if p.get("Id"):
+            out.append(p)
+    return out
+
+
+def _exec_path(execstart):
+    m = re.search(r"argv\[\]=([^;]*)", execstart or "")
+    return m.group(1).strip() if m else ""
+
+
+SHOW_PROPS = ["Id", "Description", "LoadState", "ActiveState", "SubState", "UnitFileState", "MainPID",
+              "User", "DynamicUser", "FragmentPath", "TriggeredBy", "ExecStart", "Documentation"]
+
+
+def _service_from(p, files, user):
+    unit = p["Id"]
+    state = p.get("UnitFileState") or files.get(unit, "")
+    triggers = [t for t in p.get("TriggeredBy", "").split() if t]
+    on_triggers = [t for t in triggers if files.get(t, "").startswith("enabled")]
+    if state.startswith("masked"):
+        start_type = "Disabled"
+    elif state.startswith(("enabled", "linked")):
+        start_type = "Automatic"
+    elif on_triggers:
+        start_type = "Manual (Trigger Start)"
+    else:
+        start_type = "Manual"
+    active, sub = p.get("ActiveState", ""), p.get("SubState", "")
+    if active == "active":
+        status = "Running" if sub in ("running", "listening", "waiting") else "Finished"
+    elif active == "activating":
+        status = "Starting"
+    elif active == "deactivating":
+        status = "Stopping"
+    elif active == "failed":
+        status = "Failed"
+    else:
+        status = "Stopped"
+    if user:
+        logon = USER
+    elif truthy(p.get("DynamicUser", "no")):
+        logon = "Dynamic user"
+    else:
+        logon = p.get("User") or "Local System"
+    name = unit.removesuffix(".service")
+    return Service(
+        unit=unit, name=name, description=p.get("Description", "") if p.get("Description") != unit else "",
+        status=status, start_type=start_type, logon=logon, user=user, file_state=state,
+        triggers=triggers, on_triggers=on_triggers, path=_exec_path(p.get("ExecStart", "")),
+        fragment=p.get("FragmentPath", ""), pid=int(p.get("MainPID") or 0),
+        can_enable=not state.startswith(("static", "indirect", "generated", "transient", "alias")) or state == "",
+        core=bool(CORE_SERVICES.match(name)), docs=p.get("Documentation", ""))
+
+
+def list_services(include_user=True):
+    out = []
+    for user in ([False, True] if include_user else [False]):
+        files = _unit_files(user)
+        units = [u for u, st in files.items()
+                 if u.endswith(".service") and "@." not in u and st not in ("alias",)
+                 and not u.startswith("app-")]
+        if user:  # your own services: only the ones that can be turned on or off
+            units = [u for u in units if not files[u].startswith(("static", "generated", "transient"))]
+        for p in _show(user, units, SHOW_PROPS):
+            if p.get("LoadState") in ("not-found",):
+                continue
+            out.append(_service_from(p, files, user))
+    return out
+
+
+def refresh_service(svc):
+    files = _unit_files(svc.user)
+    p = _show(svc.user, [svc.unit], SHOW_PROPS)
+    return _service_from(p[0], files, svc.user) if p else svc
+
+
+def service_command(svc, action):
+    """The command that does action (start, stop, restart, Automatic, Manual, Disabled)."""
+    verb = {"Automatic": "set-automatic", "Manual": "set-manual", "Disabled": "set-disabled"}.get(action, action)
+    if svc.user:
+        sc = ["systemctl", "--user"]
+        return {
+            "start": [*sc, "start", svc.unit], "stop": [*sc, "stop", svc.unit],
+            "restart": [*sc, "restart", svc.unit],
+            "set-automatic": ["sh", "-c", f"{' '.join(sc)} unmask {shlex.quote(svc.unit)} && {' '.join(sc)} enable {shlex.quote(svc.unit)}"],
+            "set-manual": ["sh", "-c", f"{' '.join(sc)} unmask {shlex.quote(svc.unit)}; {' '.join(sc)} disable {shlex.quote(svc.unit)} || true"],
+            "set-disabled": ["sh", "-c", f"{' '.join(sc)} disable {shlex.quote(svc.unit)} 2>/dev/null; {' '.join(sc)} mask {shlex.quote(svc.unit)}"],
+        }[verb]
+    return ["pkexec", ROOT_HELPER, verb, svc.unit]
+
+
+# ---- window ------------------------------------------------------------------------
+
+def gui(start_tab):
+    from PyQt6.QtCore import (Qt, QSize, QRectF, QPropertyAnimation, QEasingCurve, pyqtProperty,
+                              QThread, pyqtSignal, QSortFilterProxyModel, QProcess, QTimer, QUrl)
+    from PyQt6.QtGui import (QIcon, QPainter, QColor, QFont, QStandardItemModel, QStandardItem,
+                             QDesktopServices, QAction, QPalette)
+    from PyQt6.QtWidgets import (QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QTabWidget,
+                                 QComboBox, QScrollArea, QFrame, QCheckBox, QPushButton, QAbstractButton,
+                                 QLineEdit, QTableView, QHeaderView, QAbstractItemView, QMenu, QDialog,
+                                 QFormLayout, QDialogButtonBox, QMessageBox, QListWidget, QListWidgetItem,
+                                 QSizePolicy, QGridLayout)
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("startup-settings")
+    app.setApplicationDisplayName("Startup Apps & Services")
+    app.setDesktopFileName("startup-settings")
+    app.setWindowIcon(QIcon.fromTheme("preferences-system-session-services", QIcon.fromTheme("system-run")))
+
+    def icon_for(name, size=32):
+        if not name:
+            return QIcon.fromTheme("application-x-executable").pixmap(size, size)
+        if name.startswith("/") and os.path.exists(name):
+            return QIcon(name).pixmap(size, size)
+        ic = QIcon.fromTheme(name)
+        if ic.isNull():
+            ic = QIcon.fromTheme("application-x-executable")
+        return ic.pixmap(size, size)
+
+    def dim(label, small=True):
+        pal = label.palette()
+        c = pal.color(QPalette.ColorRole.WindowText)
+        c.setAlphaF(0.65)
+        pal.setColor(QPalette.ColorRole.WindowText, c)
+        label.setPalette(pal)
+        if small:
+            f = label.font()
+            f.setPointSizeF(f.pointSizeF() * 0.9)
+            label.setFont(f)
+        return label
+
+    def heading(text, scale=1.6):
+        lab = QLabel(text)
+        f = lab.font()
+        f.setPointSizeF(f.pointSizeF() * scale)
+        f.setWeight(QFont.Weight.DemiBold)
+        lab.setFont(f)
+        return lab
+
+    # -- an on/off switch like Windows 11's ---------------------------------------------
+    class Switch(QAbstractButton):
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.setCheckable(True)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            self._pos = 0.0
+            self._anim = QPropertyAnimation(self, b"knob", self)
+            self._anim.setDuration(120)
+            self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self.toggled.connect(self._animate)
+
+        def sizeHint(self):
+            return QSize(42, 22)
+
+        def get_knob(self):
+            return self._pos
+
+        def set_knob(self, v):
+            self._pos = v
+            self.update()
+
+        knob = pyqtProperty(float, get_knob, set_knob)
+
+        def _animate(self, on):
+            self._anim.stop()
+            self._anim.setStartValue(self._pos)
+            self._anim.setEndValue(1.0 if on else 0.0)
+            self._anim.start()
+
+        def setChecked(self, on):
+            super().setChecked(on)
+            self._anim.stop()
+            self._pos = 1.0 if on else 0.0
+            self.update()
+
+        def paintEvent(self, _):
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pal = self.palette()
+            r = QRectF(1, 1, self.width() - 2, self.height() - 2)
+            rad = r.height() / 2
+            fg = pal.color(QPalette.ColorRole.WindowText)
+            accent = pal.color(QPalette.ColorRole.Highlight)
+            if not self.isEnabled():
+                fg.setAlphaF(0.35)
+                accent.setAlphaF(0.35)
+            if self.isChecked():
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(accent)
+            else:
+                pen = fg
+                pen.setAlphaF(fg.alphaF() * 0.7)
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, rad, rad)
+            d = r.height() - 8
+            x = r.left() + 4 + self._pos * (r.width() - 8 - d)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("white") if self.isChecked() else fg)
+            p.drawEllipse(QRectF(x, r.top() + 4, d, d))
+            if self.hasFocus():
+                ring = QColor(accent)
+                ring.setAlphaF(0.6)
+                p.setPen(ring)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(0, 0, self.width() - 1, self.height() - 1), rad + 1, rad + 1)
+
+    # -- background loading ----------------------------------------------------------
+    class Loader(QThread):
+        done = pyqtSignal(object)
+
+        def __init__(self, fn, parent=None):
+            super().__init__(parent)
+            self.fn = fn
+
+        def run(self):
+            try:
+                self.done.emit(self.fn())
+            except Exception as e:  # shown in the window, not lost on stderr
+                self.done.emit(e)
+
+    def card_style(widget):
+        pal = widget.palette()
+        bg = pal.color(QPalette.ColorRole.Base)
+        line = pal.color(QPalette.ColorRole.WindowText)
+        line.setAlphaF(0.12)
+        widget.setStyleSheet(
+            f"QFrame#card {{ background: {bg.name()}; border: 1px solid rgba({line.red()},{line.green()},"
+            f"{line.blue()},{line.alphaF():.2f}); border-radius: 7px; }}"
+            "QFrame#card QLabel { background: transparent; border: none; }")
+
+    def ask(parent, title, text, yes="Turn off"):
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=parent)
+        b = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        return box.clickedButton() is b
+
+    def show_error(parent, text):
+        QMessageBox.warning(parent, "Startup Apps & Services", text)
+
+    # -- Startup apps ------------------------------------------------------------------
+    class AppRow(QFrame):
+        def __init__(self, tab, app):
+            super().__init__()
+            self.tab, self.app = tab, app
+            self.setObjectName("card")
+            card_style(self)
+            lay = QHBoxLayout(self)
+            lay.setContentsMargins(14, 10, 14, 10)
+            lay.setSpacing(12)
+            ic = QLabel()
+            ic.setPixmap(icon_for(app.icon, 32))
+            ic.setFixedSize(32, 32)
+            lay.addWidget(ic)
+            text = QVBoxLayout()
+            text.setSpacing(1)
+            self.name = QLabel(app.name)
+            sub = app.publisher or ""
+            if app.component:
+                sub = (sub + " · " if sub else "") + "Part of the desktop"
+            self.sub = dim(QLabel(sub or " "))
+            text.addWidget(self.name)
+            text.addWidget(self.sub)
+            lay.addLayout(text, 1)
+            right = QVBoxLayout()
+            right.setSpacing(2)
+            top = QHBoxLayout()
+            top.setSpacing(10)
+            self.state = QLabel()
+            self.switch = Switch()
+            self.switch.setAccessibleName(f"Start {app.name} when you log in")
+            top.addStretch(1)
+            top.addWidget(self.state)
+            top.addWidget(self.switch)
+            right.addLayout(top)
+            self.impact = dim(QLabel())
+            self.impact.setAlignment(Qt.AlignmentFlag.AlignRight)
+            right.addWidget(self.impact)
+            lay.addLayout(right)
+            self.setToolTip(f"{app.exec}\n{app.source}")
+            self.refresh()
+            self.switch.toggled.connect(self.flip)
+
+        def refresh(self):
+            self.switch.blockSignals(True)
+            self.switch.setChecked(self.app.enabled)
+            self.switch.blockSignals(False)
+            self.state.setText("On" if self.app.enabled else "Off")
+            self.impact.setText(impact_label(self.app))
+            m = self.app.impact
+            if m and self.app.enabled:
+                self.impact.setToolTip(f"First minute after login: {m['cpu_ms']} ms of CPU, "
+                                       f"{m['disk_kb']} KB read from disk")
+
+        def flip(self, on):
+            a = self.app
+            if not on and a.component and not ask(
+                    self, "Turn off a desktop part?",
+                    f"“{a.name}” is part of your desktop. With it off, parts of the desktop may stop "
+                    "working until you turn it back on.\n\nTurn it off anyway?"):
+                self.refresh()
+                return
+            self.switch.setEnabled(False)
+            every = self.tab.every_look()
+
+            def work():
+                return set_app_enabled(a.id, on, all_looks=every)
+
+            def done(res):
+                self.switch.setEnabled(True)
+                if isinstance(res, Exception):
+                    show_error(self, f"Couldn't change “{a.name}”: {res}")
+                else:
+                    a.enabled = on
+                self.refresh()
+            self.tab.background(work, done)
+
+        def contextMenuEvent(self, ev):
+            m = QMenu(self)
+            a = self.app
+            m.addAction("Turn off" if a.enabled else "Turn on", lambda: self.switch.setChecked(not a.enabled))
+            m.addSeparator()
+            if a.source:
+                m.addAction(QIcon.fromTheme("document-open-folder"), "Open file location",
+                            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(a.source).parent))))
+            m.addAction(QIcon.fromTheme("document-properties"), "Properties", self.properties)
+            if a.removable:
+                m.addSeparator()
+                m.addAction(QIcon.fromTheme("list-remove"), "Remove from startup", self.remove)
+            m.exec(ev.globalPos())
+
+        def properties(self):
+            a = self.app
+            d = QDialog(self)
+            d.setWindowTitle(f"{a.name} Properties")
+            form = QFormLayout(d)
+            for k, v in [("Name", a.name), ("Description", a.comment), ("Publisher", a.publisher),
+                         ("Command", a.exec), ("Startup entry", str(a.source or "")),
+                         ("Status", "On" if a.enabled else "Off"), ("Startup impact", self.impact.text()),
+                         ("Measured", self.impact.toolTip())]:
+                if v:
+                    lab = QLabel(v)
+                    lab.setWordWrap(True)
+                    lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                    form.addRow(k + ":", lab)
+            bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+            bb.rejected.connect(d.reject)
+            form.addRow(bb)
+            d.resize(520, d.sizeHint().height())
+            d.exec()
+
+        def remove(self):
+            if ask(self, "Remove from startup?", f"“{self.app.name}” won't start when you log in, "
+                   "and it leaves this list. The app itself stays installed.", yes="Remove"):
+                remove_app(self.app.id, all_looks=self.tab.every_look())
+                self.tab.reload()
+
+    class StartupTab(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.threads = []
+            self.apps = []
+            v = QVBoxLayout(self)
+            v.setContentsMargins(24, 20, 24, 16)
+            v.setSpacing(8)
+            v.addWidget(heading("Startup apps"))
+            look = current_look()
+            where = f" to {look_title(look)}" if look else ""
+            desc = dim(QLabel(f"Apps that start by themselves when you log in{where}. Most of them run in the "
+                              "background or start minimized. Turning one off doesn't close it now: it just "
+                              "won't start next time."), small=False)
+            desc.setWordWrap(True)
+            v.addWidget(desc)
+            bar = QHBoxLayout()
+            bar.addWidget(QLabel("Sort by:"))
+            self.sort = QComboBox()
+            self.sort.addItems(["Name", "Status", "Startup impact"])
+            self.sort.currentIndexChanged.connect(self.fill)
+            bar.addWidget(self.sort)
+            bar.addStretch(1)
+            self.scope = QComboBox()
+            if len(look_dirs()) > 1:
+                bar.addWidget(QLabel("Change it in:"))
+                self.scope.addItems(["Every look", f"{look_title(look)} only"])
+                self.scope.setToolTip("Each look has its own startup apps. Parts of a look's own "
+                                      "desktop are only ever changed in that look.")
+                bar.addWidget(self.scope)
+            v.addLayout(bar)
+            self.scroll = QScrollArea()
+            self.scroll.setWidgetResizable(True)
+            self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+            self.inner = QWidget()
+            self.rows = QVBoxLayout(self.inner)
+            self.rows.setContentsMargins(0, 4, 4, 4)
+            self.rows.setSpacing(6)
+            self.scroll.setWidget(self.inner)
+            v.addWidget(self.scroll, 1)
+            bottom = QHBoxLayout()
+            self.components = QCheckBox("Show parts of the desktop")
+            self.components.setToolTip("Things your desktop itself starts at login (the panel, "
+                                       "shortcuts, password prompts...). Best left on.")
+            self.components.toggled.connect(self.fill)
+            bottom.addWidget(self.components)
+            bottom.addStretch(1)
+            add = QPushButton(QIcon.fromTheme("list-add"), "Add an app…")
+            add.clicked.connect(self.add)
+            bottom.addWidget(add)
+            v.addLayout(bottom)
+            self.reload()
+
+        def every_look(self):
+            return self.scope.count() == 0 or self.scope.currentIndex() == 0
+
+        def background(self, fn, done):
+            t = Loader(fn, self)
+            t.done.connect(done)
+            t.finished.connect(lambda: self.threads.remove(t) if t in self.threads else None)
+            self.threads.append(t)
+            t.start()
+
+        def reload(self):
+            self.background(list_apps, self.loaded)
+
+        def loaded(self, apps):
+            if isinstance(apps, Exception):
+                show_error(self, f"Couldn't read the startup apps: {apps}")
+                apps = []
+            self.apps = apps
+            self.fill()
+
+        def fill(self):
+            while self.rows.count():
+                w = self.rows.takeAt(0).widget()
+                if w:
+                    w.deleteLater()
+            show = [a for a in self.apps if self.components.isChecked() or not a.component]
+            key = self.sort.currentIndex()
+            if key == 1:
+                show.sort(key=lambda a: (not a.enabled, a.name.lower()))
+            elif key == 2:
+                show.sort(key=lambda a: (IMPACT_ORDER.get(impact_label(a), 9), a.name.lower()))
+            else:
+                show.sort(key=lambda a: a.name.lower())
+            for a in show:
+                self.rows.addWidget(AppRow(self, a))
+            if not show:
+                empty = dim(QLabel("No apps start by themselves when you log in."), small=False)
+                empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.rows.addWidget(empty)
+            hidden = sum(1 for a in self.apps if a.component)
+            self.components.setText(f"Show parts of the desktop ({hidden})")
+            self.rows.addStretch(1)
+
+        def add(self):
+            d = QDialog(self)
+            d.setWindowTitle("Add an app to startup")
+            lay = QVBoxLayout(d)
+            lay.addWidget(QLabel("Pick an app to start when you log in:"))
+            search = QLineEdit()
+            search.setPlaceholderText("Search apps")
+            search.setClearButtonEnabled(True)
+            lay.addWidget(search)
+            lst = QListWidget()
+            lst.setIconSize(QSize(24, 24))
+            lay.addWidget(lst, 1)
+            have = {a.id for a in self.apps}
+            seen = set()
+            dirs = [DATA_HOME / "applications"] + [Path(x) / "applications" for x in
+                                                   os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if x]
+            entries = []
+            for dd in dirs:
+                for f in sorted(dd.glob("*.desktop")) if dd.is_dir() else []:
+                    if f.name in seen:
+                        continue
+                    seen.add(f.name)
+                    e = read_entry(f) or {}
+                    if (e.get("Type") != "Application" or truthy(e.get("NoDisplay", "false"))
+                            or truthy(e.get("Hidden", "false")) or "Exec" not in e or f.name in have):
+                        continue
+                    entries.append((localized(e, "Name") or f.stem, e.get("Icon", ""), f))
+            for name, icon, f in sorted(entries, key=lambda x: x[0].lower()):
+                it = QListWidgetItem(QIcon(icon_for(icon, 24)), name)
+                it.setData(Qt.ItemDataRole.UserRole, str(f))
+                lst.addItem(it)
+            search.textChanged.connect(lambda t: [lst.item(i).setHidden(t.lower() not in lst.item(i).text().lower())
+                                                  for i in range(lst.count())])
+            bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            bb.button(QDialogButtonBox.StandardButton.Ok).setText("Add")
+            bb.accepted.connect(d.accept)
+            bb.rejected.connect(d.reject)
+            lst.itemDoubleClicked.connect(lambda _: d.accept())
+            lay.addWidget(bb)
+            d.resize(420, 520)
+            if d.exec() and lst.currentItem():
+                add_app(lst.currentItem().data(Qt.ItemDataRole.UserRole), all_looks=self.every_look())
+                self.reload()
+
+    # -- Services ----------------------------------------------------------------------
+    COLS = ["Name", "Description", "Status", "Startup Type", "Log On As"]
+    SVC = Qt.ItemDataRole.UserRole + 1
+
+    class Filter(QSortFilterProxyModel):
+        def __init__(self, tab):
+            super().__init__(tab)
+            self.tab = tab
+            self.setSortCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+
+        def filterAcceptsRow(self, row, parent):
+            s = self.sourceModel().item(row, 0).data(SVC)
+            if s is None:
+                return False
+            if self.tab.hide_core.isChecked() and s.core:
+                return False
+            if self.tab.showing.currentIndex() == 0 and not (s.start_type == "Automatic" or "Trigger" in s.start_type):
+                return False
+            q = self.tab.search.text().strip().lower()
+            return not q or q in s.name.lower() or q in s.description.lower()
+
+    class ServiceDialog(QDialog):
+        """Like a service's Properties in Windows' Services (General tab)."""
+
+        def __init__(self, tab, svc):
+            super().__init__(tab)
+            self.tab, self.svc = tab, svc
+            self.setWindowTitle(f"{svc.description or svc.name} Properties")
+            v = QVBoxLayout(self)
+            form = QFormLayout()
+            self.status = QLabel()
+
+            def sel(text):
+                lab = QLabel(text)
+                lab.setWordWrap(True)
+                lab.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                return lab
+            form.addRow("Service name:", sel(svc.unit))
+            form.addRow("Display name:", sel(svc.description or svc.name))
+            if svc.path:
+                form.addRow("Path to executable:", sel(svc.path))
+            if svc.fragment:
+                form.addRow("Unit file:", sel(svc.fragment))
+            if svc.triggers:
+                form.addRow("Started by:", sel(", ".join(svc.triggers)))
+            form.addRow("Log on as:", sel(svc.logon))
+            self.kind = QComboBox()
+            self.kind.addItems(START_TYPES)
+            if not svc.can_enable:
+                self.kind.model().item(0).setEnabled(False)
+                self.kind.setToolTip("This service has no “start at boot” setting of its own: something "
+                                     "else starts it when it's needed.")
+            cur = "Disabled" if svc.start_type == "Disabled" else ("Automatic" if svc.start_type == "Automatic" else "Manual")
+            self.kind.setCurrentText(cur)
+            form.addRow("Startup type:", self.kind)
+            hint = dim(QLabel("Automatic: starts when the laptop boots.   Manual: starts when you or "
+                              "something that needs it starts it.   Disabled: never starts."))
+            hint.setWordWrap(True)
+            form.addRow("", hint)
+            form.addRow("Service status:", self.status)
+            v.addLayout(form)
+            btns = QHBoxLayout()
+            self.b_start = QPushButton("Start")
+            self.b_stop = QPushButton("Stop")
+            self.b_restart = QPushButton("Restart")
+            for b, act in ((self.b_start, "start"), (self.b_stop, "stop"), (self.b_restart, "restart")):
+                b.clicked.connect(lambda _=False, a=act: self.tab.do(self.svc, a, self.update_state))
+                btns.addWidget(b)
+            btns.addStretch(1)
+            v.addLayout(btns)
+            bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+                                  | QDialogButtonBox.StandardButton.Apply)
+            bb.accepted.connect(lambda: self.apply(close=True))
+            bb.rejected.connect(self.reject)
+            bb.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(lambda: self.apply(close=False))
+            v.addWidget(bb)
+            self.update_state(svc)
+            self.resize(540, self.sizeHint().height())
+
+        def update_state(self, svc):
+            self.svc = svc
+            self.status.setText(svc.status)
+            running = svc.status in ("Running", "Starting", "Finished")
+            self.b_start.setEnabled(not running and svc.start_type != "Disabled")
+            self.b_stop.setEnabled(running)
+            self.b_restart.setEnabled(svc.status == "Running")
+
+        def apply(self, close):
+            want = self.kind.currentText()
+            cur = "Disabled" if self.svc.start_type == "Disabled" else (
+                "Automatic" if self.svc.start_type == "Automatic" else "Manual")
+            if want == cur:
+                if close:
+                    self.accept()
+                return
+            if want == "Disabled" and self.svc.core and not ask(
+                    self, "Disable a system service?",
+                    f"“{self.svc.name}” is part of the system. Disabling it can stop things like the "
+                    "network, sound or the login screen from working.\n\nDisable it anyway?", yes="Disable"):
+                return
+
+            def done(svc):
+                self.update_state(svc)
+                if close:
+                    self.accept()
+            self.tab.do(self.svc, want, done)
+
+    class ServicesTab(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.threads, self.procs = [], []
+            v = QVBoxLayout(self)
+            v.setContentsMargins(24, 20, 24, 16)
+            v.setSpacing(8)
+            v.addWidget(heading("Services"))
+            desc = dim(QLabel("Programs that run in the background, without a window. Automatic ones start "
+                              "when the laptop boots; Trigger Start ones start only when something needs "
+                              "them; Manual ones only when you start them."), small=False)
+            desc.setWordWrap(True)
+            v.addWidget(desc)
+            bar = QHBoxLayout()
+            self.search = QLineEdit()
+            self.search.setPlaceholderText("Search services")
+            self.search.setClearButtonEnabled(True)
+            bar.addWidget(self.search, 1)
+            bar.addWidget(QLabel("Show:"))
+            self.showing = QComboBox()
+            self.showing.addItems(["Startup services", "All services"])
+            bar.addWidget(self.showing)
+            self.hide_core = QCheckBox("Hide system services")
+            self.hide_core.setChecked(True)
+            self.hide_core.setToolTip("Hide the services Kali and the desktop need to work "
+                                      "(like “Hide all Microsoft services” in Windows).")
+            bar.addWidget(self.hide_core)
+            v.addLayout(bar)
+            self.model = QStandardItemModel(0, len(COLS), self)
+            self.model.setHorizontalHeaderLabels(COLS)
+            self.proxy = Filter(self)
+            self.proxy.setSourceModel(self.model)
+            self.view = QTableView()
+            self.view.setModel(self.proxy)
+            self.view.setSortingEnabled(True)
+            self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+            self.view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            self.view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            self.view.verticalHeader().hide()
+            self.view.setShowGrid(False)
+            self.view.setAlternatingRowColors(True)
+            self.view.setWordWrap(False)
+            h = self.view.horizontalHeader()
+            h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+            for c, w in ((0, 210), (2, 80), (3, 165), (4, 110)):
+                h.resizeSection(c, w)
+            self.view.doubleClicked.connect(lambda _: self.properties())
+            self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            self.view.customContextMenuRequested.connect(self.menu)
+            v.addWidget(self.view, 1)
+            bottom = QHBoxLayout()
+            self.count = dim(QLabel("Loading…"))
+            bottom.addWidget(self.count)
+            bottom.addStretch(1)
+            self.b = {}
+            for key, text, icon in (("start", "Start", "media-playback-start"), ("stop", "Stop", "media-playback-stop"),
+                                    ("restart", "Restart", "view-refresh"), ("props", "Properties", "document-properties")):
+                b = QPushButton(QIcon.fromTheme(icon), text)
+                b.setEnabled(False)
+                bottom.addWidget(b)
+                self.b[key] = b
+            self.b["start"].clicked.connect(lambda: self.do(self.current(), "start"))
+            self.b["stop"].clicked.connect(lambda: self.do(self.current(), "stop"))
+            self.b["restart"].clicked.connect(lambda: self.do(self.current(), "restart"))
+            self.b["props"].clicked.connect(self.properties)
+            v.addLayout(bottom)
+            for w in (self.search.textChanged, self.showing.currentIndexChanged, self.hide_core.toggled):
+                w.connect(self.refilter)
+            self.view.selectionModel().selectionChanged.connect(lambda *_: self.update_buttons())
+            self.loaded_once = False
+
+        def showEvent(self, ev):
+            super().showEvent(ev)
+            if not self.loaded_once:
+                self.loaded_once = True
+                self.reload()
+
+        def reload(self):
+            t = Loader(list_services, self)
+            t.done.connect(self.loaded)
+            self.threads.append(t)
+            t.start()
+
+        def row_items(self, s):
+            items = [QStandardItem(x) for x in (s.name, s.description, s.status, s.start_type, s.logon)]
+            items[0].setData(s, SVC)
+            items[0].setToolTip(s.unit)
+            items[1].setToolTip(s.description)
+            return items
+
+        def loaded(self, services):
+            if isinstance(services, Exception):
+                show_error(self, f"Couldn't read the services: {services}")
+                services = []
+            self.model.removeRows(0, self.model.rowCount())
+            for s in services:
+                self.model.appendRow(self.row_items(s))
+            self.refilter()
+
+        def refilter(self):
+            self.proxy.invalidateFilter()
+            self.count.setText(f"{self.proxy.rowCount()} of {self.model.rowCount()} services")
+            self.update_buttons()
+
+        def current(self):
+            idx = self.view.selectionModel().selectedRows()
+            if not idx:
+                return None
+            return self.model.item(self.proxy.mapToSource(idx[0]).row(), 0).data(SVC)
+
+        def update_buttons(self):
+            s = self.current()
+            running = bool(s) and s.status in ("Running", "Starting", "Finished")
+            self.b["start"].setEnabled(bool(s) and not running and s.start_type != "Disabled")
+            self.b["stop"].setEnabled(running)
+            self.b["restart"].setEnabled(bool(s) and s.status == "Running")
+            self.b["props"].setEnabled(bool(s))
+
+        def replace(self, svc):
+            for r in range(self.model.rowCount()):
+                old = self.model.item(r, 0).data(SVC)
+                if old and old.unit == svc.unit and old.user == svc.user:
+                    for c, it in enumerate(self.row_items(svc)):
+                        self.model.setItem(r, c, it)
+            self.refilter()
+
+        def do(self, svc, action, then=None):
+            if svc is None:
+                return
+            if action == "stop" and svc.core and not ask(
+                    self, "Stop a system service?",
+                    f"“{svc.name}” is part of the system. Stopping it can cut the network, sound or "
+                    "the desktop until it's started again.\n\nStop it anyway?", yes="Stop"):
+                return
+            if not svc.user and not os.access(ROOT_HELPER, os.X_OK):
+                show_error(self, "Changing system services needs the helper from "
+                                 "kali-looks/extras/startup/install.sh. Run that once, then try again.")
+                return
+            cmd = service_command(svc, action)
+            p = QProcess(self)
+            self.procs.append(p)
+            self.setCursor(Qt.CursorShape.BusyCursor)
+
+            def finished(code, _status):
+                self.unsetCursor()
+                err = bytes(p.readAllStandardError()).decode(errors="replace").strip()
+                self.procs.remove(p)
+                if code not in (0, 126, 127) and err:  # 126/127: the password prompt was cancelled
+                    show_error(self, f"{svc.name}: {err.splitlines()[-1]}")
+                new = refresh_service(svc)
+                self.replace(new)
+                if then:
+                    then(new)
+            p.finished.connect(finished)
+            p.start(cmd[0], cmd[1:])
+
+        def properties(self):
+            s = self.current()
+            if s:
+                ServiceDialog(self, s).exec()
+
+        def menu(self, pos):
+            s = self.current()
+            if not s:
+                return
+            m = QMenu(self)
+            for key, text in (("start", "Start"), ("stop", "Stop"), ("restart", "Restart")):
+                act = m.addAction(text, lambda k=key: self.do(s, k))
+                act.setEnabled(self.b[key].isEnabled())
+            m.addSeparator()
+            sub = m.addMenu("Startup type")
+            cur = "Disabled" if s.start_type == "Disabled" else ("Automatic" if s.start_type == "Automatic" else "Manual")
+            for t in START_TYPES:
+                act = sub.addAction(t, lambda t=t: self.set_type(s, t))
+                act.setCheckable(True)
+                act.setChecked(t == cur)
+                act.setEnabled(t != "Automatic" or s.can_enable)
+            m.addSeparator()
+            m.addAction("Properties", self.properties)
+            m.exec(self.view.viewport().mapToGlobal(pos))
+
+        def set_type(self, s, t):
+            if t == "Disabled" and s.core and not ask(
+                    self, "Disable a system service?",
+                    f"“{s.name}” is part of the system. Disabling it can stop things like the network, "
+                    "sound or the login screen from working.\n\nDisable it anyway?", yes="Disable"):
+                return
+            self.do(s, t)
+
+    # -- the window ----------------------------------------------------------------------
+    win = QWidget()
+    win.setWindowTitle("Startup Apps & Services")
+    lay = QVBoxLayout(win)
+    lay.setContentsMargins(0, 0, 0, 0)
+    tabs = QTabWidget()
+    tabs.setDocumentMode(True)
+    tabs.addTab(StartupTab(), QIcon.fromTheme("system-run"), "Startup apps")
+    tabs.addTab(ServicesTab(), QIcon.fromTheme("preferences-system-services", QIcon.fromTheme("system-run")), "Services")
+    if start_tab == "services":
+        tabs.setCurrentIndex(1)
+    lay.addWidget(tabs)
+    win.resize(900, 660)
+    win.show()
+    return app.exec()
+
+
+# ---- main --------------------------------------------------------------------------
+
+def cli_list():
+    look = current_look()
+    print(f"Startup apps ({look_title(look)}):")
+    for a in sorted(list_apps(), key=lambda a: (a.component, a.name.lower())):
+        print(f"  {'On ' if a.enabled else 'Off'}  {a.name:<34} {a.publisher[:22]:<22} {impact_label(a):<14}"
+              f" {a.id}{'  [component]' if a.component else ''}")
+    print("\nStartup services (start at boot or when needed):")
+    for s in sorted(list_services(), key=lambda s: (s.core, s.user, s.name.lower())):
+        if s.start_type.startswith("Automatic") or "Trigger" in s.start_type:
+            print(f"  {s.start_type:<23} {s.status:<9} {s.name:<34} {s.logon:<13} {s.description[:40]}"
+                  f"{'  [core]' if s.core else ''}")
+
+
+def main(argv):
+    if "--measure" in argv:
+        measure()
+        return 0
+    if "--list" in argv:
+        cli_list()
+        return 0
+    if "--app" in argv:
+        i = argv.index("--app")
+        app_id, state = argv[i + 1], argv[i + 2]
+        if not app_id.endswith(".desktop"):
+            app_id += ".desktop"
+        looks = set_app_enabled(app_id, state == "on", all_looks="--this-look" not in argv)
+        print(f"{app_id}: {state} in {', '.join(look_title(l) for l in looks) or 'nothing (not found)'}")
+        return 0 if looks else 1
+    return gui("services" if "services" in argv else "apps")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Startup Apps & Services
+GenericName=Startup Settings
+Comment=See and turn off the apps that start when you log in and the services that start at boot
+Exec=@BIN@/startup-settings
+Icon=preferences-system-session-services
+Terminal=false
+Categories=Settings;System;X-XFCE-SettingsDialog;X-XFCE-SystemSettings;
+Keywords=startup;autostart;login items;boot;services;systemd;msconfig;task manager;background;
+StartupNotify=true
+X-KDE-ServiceTypes=SystemSettingsExternalApp
+X-KDE-System-Settings-Parent-Category=system-administration
+X-KDE-Weight=45
