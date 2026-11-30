@@ -1,0 +1,15 @@
+#!/bin/sh
+# kali-looks-pinch in|out|reset: one step of pinch-to-zoom (Touchégg runs it while you pinch).
+# In the KDE looks it magnifies the whole screen around the pointer, like Windows Magnifier
+# or a Mac's zoom: KWin's Zoom effect, the same as Meta+= / Meta+- / Meta+0. Pinching back
+# out goes back to normal size. Without KWin (the Xfce look) it falls back to the app's
+# own zoom (Ctrl + / Ctrl -).
+case $1 in
+  in) s=view_zoom_in; k=KP_Add ;;
+  out) s=view_zoom_out; k=KP_Subtract ;;
+  reset) s=view_actual_size; k=0 ;;
+  *) echo "usage: kali-looks-pinch in|out|reset" >&2; exit 2 ;;
+esac
+dbus-send --session --print-reply --dest=org.kde.kglobalaccel /component/kwin \
+  org.kde.kglobalaccel.Component.invokeShortcut "string:$s" >/dev/null 2>&1 && exit 0
+exec xdotool key --clearmodifiers "ctrl+$k"

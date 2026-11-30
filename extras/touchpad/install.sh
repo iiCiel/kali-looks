@@ -30,12 +30,15 @@ else
 fi
 first=${dirs%% *}
 
-# pinch to zoom
-install -Dm644 "$D/touchegg.conf" "$first/touchegg/touchegg.conf"
+# pinch to zoom: Touchégg runs kali-looks-pinch, which magnifies the screen (KWin's Zoom)
+install -Dm755 "$D/kali-looks-pinch" "$HOME/.local/bin/kali-looks-pinch"
+conf=$(sed "s|>kali-looks-pinch |>$HOME/.local/bin/kali-looks-pinch |" "$D/touchegg.conf")
+mkdir -p "$first/touchegg"
+printf '%s\n' "$conf" > "$first/touchegg/touchegg.conf"
 for d in $dirs; do
   [ "$d" = "$first" ] && continue
   if [ -L "$d/touchegg" ] || [ ! -e "$d/touchegg" ]; then ln -sfn "$first/touchegg" "$d/touchegg"
-  else install -Dm644 "$D/touchegg.conf" "$d/touchegg/touchegg.conf"; fi
+  else printf '%s\n' "$conf" > "$d/touchegg/touchegg.conf"; fi
 done
 
 # tap to click in KDE's Touchpad settings (left alone where you've set it yourself)

@@ -11,9 +11,8 @@ extras/touchpad/install.sh     # asks for your password once
   (`touchpadxlibinputrc`) in every look. Where you've set Tap-to-click yourself in System
   Settings > Touchpad, it's left as you set it. Xfce keeps its own setting (Mouse and
   Touchpad).
-- **Pinch to zoom**: KWin on X11 has no touchpad gestures, so [Touchégg](https://github.com/JoseExposito/touchegg)
-  2.0.18 (the release .deb, checked by SHA-256) turns a two-finger pinch into Ctrl + / Ctrl -
-  while your fingers move. That zooms browsers, PDFs, pictures, Dolphin, Konsole, Office...
+- **Pinch to zoom** magnifies the whole screen around the pointer, like Windows Magnifier (KWin's Zoom effect, Meta+= / Meta+- / Meta+0); pinch back to go back to normal. In the Xfce look it zooms the app instead (Ctrl + / Ctrl -). KWin on X11 has no touchpad gestures, so [Touchégg](https://github.com/JoseExposito/touchegg)
+  2.0.18 (the release .deb, checked by SHA-256) runs `kali-looks-pinch in/out` (in `~/.local/bin`) for each step of a two-finger pinch.
   Its settings are in `touchegg.conf` (installed to `~/.config/touchegg/` in every look).
   It runs as `touchegg.service` (the part that reads the touchpad) plus a small client at
   login, which shows up in Startup Apps & Services as Touchégg.
