@@ -1,4 +1,7 @@
 #!/bin/sh
 # kali-looks: runs before every macOS Tahoe session, while Plasma isn't running yet.
 # $1 = the look's config tree.
-exec python3 "$(dirname "$(readlink -f "$0")")/tahoe-finish.py" "$1"
+here=$(dirname "$(readlink -f "$0")")
+# "My Apps" folder, rebuilt on Kali's current menu (never stops the session from starting)
+python3 "$here/my-apps-menu.py" "$1" || true
+exec python3 "$here/tahoe-finish.py" "$1"

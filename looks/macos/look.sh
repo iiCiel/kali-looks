@@ -43,6 +43,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
   # Control Center opens on press, and has Night Shift under Display, as on a Mac
   python3 "$LOOK_DIR/patch-controlcenter.py" "$MAC_SRC" || warn "Couldn't patch the Control Center"
+  # Launchpad tabs: My Apps right after Favorites, Kali's numbered folders under one "Kali Tools" tab
+  python3 "$LOOK_DIR/patch-launcher-tabs.py" "$MAC_SRC" || warn "Couldn't patch the Launchpad tabs"
   log "Installing macOS Tahoe into its session (asks for your password; takes a few minutes)"
   # shellcheck disable=SC2016
   look_root env MTTKDE_NO_CONFIRM=1 MAC_TAHOE_NO_UPDATE_CHECK=true MTTKDE_NO_GRUB_MODIFY=1 \
@@ -55,6 +57,8 @@ look_setup() {
   # Menu bar, app colors, wallpaper and lock screen as on a real Tahoe Mac (also runs
   # before every Tahoe session: see before-session)
   python3 "$LOOK_DIR/tahoe-finish.py" "$LOOK_CFG" || warn "Couldn't finish the Tahoe menu bar"
+  # "My Apps" folder in the menu and Launchpad (also runs before every Tahoe session)
+  python3 "$LOOK_DIR/my-apps-menu.py" "$LOOK_CFG" || warn "Couldn't add the My Apps folder"
   # Desktop icons line up down the right edge, as on a Mac
   look_run qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
     desktops().forEach(function (d) {
