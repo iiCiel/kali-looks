@@ -319,7 +319,6 @@ def list_apps(look=None, cfg=None):
         marker = (ue or {}).get("X-KaliLooks", "")
         component = bool(
             truthy(info.get("X-systemd-skip", "false"))
-            or (truthy(info.get("NoDisplay", "false")) and not full_user)
             or info.get("X-KDE-autostart-phase", "2") in ("0", "1")
             or info.get("X-GNOME-Autostart-Phase") in GNOME_EARLY
             or COMPONENT_IDS.match(app_id) or marker)
