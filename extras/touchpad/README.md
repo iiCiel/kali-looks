@@ -24,7 +24,9 @@ extras/touchpad/install.sh     # asks for your password once; the touch screen c
   which treats a finger as a mouse (a swipe selects text instead of scrolling). This hands
   it to libinput instead (`/usr/share/X11/xorg.conf.d/71-kali-looks-touchscreen.conf`,
   read after `70-wacom.conf`), so apps get real touch: swipe to scroll and pinch to zoom in
-  Chrome, Firefox and GTK apps, tap to click everywhere. The pen keeps the Wacom driver.
+  Chrome, Firefox and GTK apps, tap to click everywhere. The pen moves to libinput too, so
+  the screen ignores your hand while the pen is near it (palm rejection), with pressure,
+  tilt, the eraser and the pen buttons as before.
   Firefox gets `MOZ_USE_XINPUT2=1` (`/etc/X11/Xsession.d/90kali-looks-touch`).
 
 Undo: `sudo rm /etc/X11/xorg.conf.d/41-kali-looks-touchpad.conf
