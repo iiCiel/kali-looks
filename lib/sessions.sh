@@ -378,6 +378,32 @@ restore_session_env() {
   fi
 }
 
+# looks keep-display: for the whole session. A Remote Desktop session closing later runs
+# Chrome Remote Desktop's own cleanup (chrome-remote-desktop-environment.service --stop),
+# which takes DISPLAY out of the shared systemd environment. Every app started on demand
+# then fails ("could not activate remote peer 'org.kde.spectacle'": no screenshots).
+# The first 30 s: what session-start always did. After that, every 10 s: if DISPLAY is
+# gone, put this session's back (a Remote Desktop session that set its own is left alone).
+# Runs as its own user unit (cmd_session_start), so it lives as long as the session.
+cmd_keep_display() {
+  [[ -n ${DISPLAY:-} ]] || return 0
+  local n=${DISPLAY#*:}; local sock="/tmp/.X11-unix/X${n%%.*}"
+  local i; for i in $(seq 30); do sleep 1; restore_session_env; done
+  while [[ -S $sock ]]; do
+    sleep 10
+    systemctl --user show-environment 2>/dev/null | grep -q '^DISPLAY=' && continue
+    restore_session_env
+  done
+}
+start_keep_display() {
+  systemctl --user stop kali-looks-keep-display.service 2>/dev/null || true
+  systemd-run --user --quiet --collect --unit=kali-looks-keep-display \
+    -p PartOf=graphical-session.target -p Description="kali-looks: keep DISPLAY for apps started on demand" \
+    -E DISPLAY="$DISPLAY" -E XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}" \
+    ${XDG_SESSION_ID:+-E XDG_SESSION_ID="$XDG_SESSION_ID"} \
+    "$BIN_DIR/looks" keep-display >/dev/null 2>&1 || true
+}
+
 # The desktop portal (screenshots, screen sharing, file pickers) keeps the desktop
 # settings of whichever session started it first, e.g. Chrome Remote Desktop's Xfce
 # at boot. Stop it before a session starts; Plasma looks also restart it once Plasma
@@ -585,8 +611,10 @@ cmd_session_start() {
   restore_session_env
   local look; look=$(current_look)
   [[ -x $HERE/looks/$look/after-start ]] && "$HERE/looks/$look/after-start" >>"$SESSION_LOG" 2>&1
-  # Remote Desktop notices the login a few seconds late; watch for its cleanup.
-  ( for _ in $(seq 30); do sleep 1; restore_session_env; done ) >/dev/null 2>&1 &
+  # Remote Desktop notices the login a few seconds late, and its sessions closing later
+  # take DISPLAY away again: watch for it all session long (in a unit of its own: this
+  # one ends when session-start does, and takes background jobs with it)
+  start_keep_display
   unset PULSE_RUNTIME_PATH PULSE_SINK PIPEWIRE_REMOTE CHROME_REMOTE_DESKTOP_SESSION
   reset_portals restart
   local q; q=$(command -v qdbus6 || command -v qdbus) || return 0
