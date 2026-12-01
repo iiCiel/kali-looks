@@ -9,8 +9,18 @@ extras/fingerprint/install.sh          # asks for your password, then saves a fi
 extras/fingerprint/install.sh remove   # back to password only
 ```
 
-- **Login screen (LightDM):** pick your name and touch the reader. To type the password
-  instead, wait 10 seconds (or miss 3 times) and the password box comes up.
+- **Login screen (LightDM):** the password box is there right away and the reader listens
+  at the same time: touch it or type your password, whichever comes first. A finger that
+  doesn't match is ignored (after 5 misses the reader stops until the next try); the
+  password box always works. This is `pam_kalilooks_fingerprint.so`, a small PAM module
+  built by the installer. The stock `pam_fprintd` asks for the finger first and shows the
+  password box only after a timeout; `pam-fprint-grosshack` does both at once but sends
+  messages while the password box is open, which LightDM's one-question-at-a-time
+  conversation can mix up (a message's reply read as your password). This one sends only
+  the password question and runs `fprintd-verify` beside it.
+- **Locked out?** Ctrl+Alt+F3, log in with your password, then
+  `sudo sed -i '/kali-looks: fingerprint login/d' /etc/pam.d/lightdm` and
+  `sudo systemctl restart lightdm`.
 - **KDE lock screen:** finger or password, whichever you use first (Plasma's own
   `kde-fingerprint`).
 - **sudo and admin prompts stay password-only.** Debian turns fingerprint on for every

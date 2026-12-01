@@ -20,6 +20,6 @@ if ! fprintd-list "$USER" 2>/dev/null | grep -q -E '^ - #'; then
 fi
 fprintd-list "$USER"
 echo
-echo "Done. At the login screen, pick your name and touch the reader (or wait 10 seconds for"
-echo "the password box). The KDE lock screen takes a finger or the password."
+echo "Done. At the login screen, touch the reader or type your password, whichever you like."
+echo "The KDE lock screen takes a finger or the password too."
 echo "More fingers: System Settings > Users > Configure Fingerprint Authentication."
