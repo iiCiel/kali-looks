@@ -19,6 +19,11 @@ Trade-off: the headset's microphone doesn't switch on by itself for calls any mo
 "Headset Head Unit" for it in System Settings > Sound (or the sound icon), and back to "A2DP"
 after. Bluetooth can't play good sound and use the mic at the same time either way.
 
+If the headset ever sounds like a phone call (mono, muffled) and Settings > Sound offers only
+"Headset Head Unit", its music link dropped (restarting WirePlumber does this; the installer
+reconnects it for you). Disconnect and reconnect the headset, or
+`bluetoothctl connect <MAC> 0000110b-0000-1000-8000-00805f9b34fb`.
+
 Undo: `rm ~/.config/pipewire/pipewire-pulse.conf.d/50-kali-looks-switch-on-connect.conf`,
 `wpctl settings --save bluetooth.autoswitch-to-headset-profile true`, untick "Raise maximum
 volume" in Settings > Sound, then

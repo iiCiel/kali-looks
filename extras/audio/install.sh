@@ -53,6 +53,16 @@ done
 
 # now: reload both (sound cuts out for a second)
 systemctl --user restart wireplumber pipewire-pulse 2>/dev/null || true
+# A connected Bluetooth headset loses its music link (A2DP) when WirePlumber restarts and
+# comes back in call mode only (mono, phone quality). Ask it for the music link again.
+A2DP=0000110b-0000-1000-8000-00805f9b34fb
+if command -v bluetoothctl >/dev/null; then
+  sleep 3
+  for m in $(bluetoothctl devices Connected 2>/dev/null | awk '{print $2}'); do
+    bluetoothctl info "$m" 2>/dev/null | grep -qi "$A2DP" || continue
+    timeout 20 bluetoothctl connect "$m" "$A2DP" >/dev/null 2>&1 || true
+  done
+fi
 # the volume keys read that setting only when KDE's daemon starts (reloading just its audio
 # module leaves the keys dead until the next login), so restart the whole daemon
 if systemctl --user -q is-active plasma-kded6.service 2>/dev/null; then
