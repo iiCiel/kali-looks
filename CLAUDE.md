@@ -10,6 +10,10 @@ for the password themselves (pkexec / sudo popups) when they need root.
    Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
    Test (macOS Tahoe): Reminders, Calendar and a clock sit at the desktop's top left; right-click the desktop
    shows **Edit Widgets…**; in Reminders, + adds one and the circle checks it off.
+   Windows XP's Internet Explorer: after the first XP login, open
+   https://greasyfork.org/scripts/492193 in it and click **Install** (Violentmonkey asks; this is Gplex,
+   Google's old look). Then on www.google.com/gplex set Layout **Late 2011-Early 2012** and Gplex Settings
+   button **Show on hover**. Test: google.com has the old logo and grey link bar; youtube.com has 2008's tabs.
 3. **Touchpad, touch screen, fingerprint and Startup Apps & Services:** `extras/touchpad/install.sh`,
    `extras/tablet/install.sh` (2-in-1 laptops), `extras/fingerprint/install.sh` (the person touches the reader to save a finger; skip if `lsusb`
    shows no reader libfprint supports) and `extras/startup/install.sh`. Then log out and in. Test:

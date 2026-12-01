@@ -424,7 +424,9 @@ IE6 = HOME / ".local/share/firefox-esr-ie6"
 IE6_ADDONS = {
     # CustomTube (lightbeam, MIT): YouTube's layouts back to 2008
     "{7917c4c9-c062-427a-9d29-15db676687eb}": "customtube",
-    # Violentmonkey (MIT): runs the old-Google userscript
+    # Violentmonkey (MIT): runs the old-Google userscript, Gplex (by lightbeam24, MIT;
+    # its late-2011 layout). Gplex itself is installed once by hand (CLAUDE.md): add-ons
+    # Mozilla hasn't signed can't be put in from here.
     "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}": "violentmonkey",
 }
 # Tried and taken out: PlayerTube's 2006/2010 players come out scrambled on

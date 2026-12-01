@@ -233,4 +233,22 @@ html[layout^="stargazer"] ytd-browse[page-subtype="home"] ytd-rich-grid-media di
 }
 html[layout^="stargazer"] ytd-browse[page-subtype="home"] ytd-rich-grid-media ytd-thumbnail::before { padding-top: 97px !important; }
 html[layout^="stargazer"] ytd-browse[page-subtype="home"] ytd-rich-grid-media #menu { display: none !important; }
+/* Player: 2008's had play, the progress bar, time, volume and full screen; none of
+   today's autoplay switch, captions, settings, theater button or chapter names */
+html[layout^="stargazer"] #movie_player .ytp-autonav-toggle,
+html[layout^="stargazer"] #movie_player .ytp-subtitles-button,
+html[layout^="stargazer"] #movie_player .ytp-settings-button,
+html[layout^="stargazer"] #movie_player .ytp-size-button,
+html[layout^="stargazer"] #movie_player .ytp-chapter-container { display: none !important; }
+
+/* Related Videos as 2008 listed them: "From: user" and "Views: 1.2M", no upload age,
+   verified ticks or "New" badges, and no live streams (YouTube had none) */
+html[layout^="stargazer"] #related yt-lockup-view-model:has(.ytBadgeShapeThumbnailLive) { display: none !important; }
+html[layout^="stargazer"] #related .ytThumbnailOverlayBadgeViewModelTopStart,
+html[layout^="stargazer"] #related .ytContentMetadataViewModelIcon,
+html[layout^="stargazer"] #related .ytContentMetadataViewModelLeadingIcon,
+html[layout^="stargazer"] #related .ytContentMetadataViewModelDelimiter,
+html[layout^="stargazer"] #related .ytContentMetadataViewModelDelimiter ~ .ytContentMetadataViewModelMetadataTextLastPart { display: none !important; }
+html[layout^="stargazer"] #related .ytContentMetadataViewModelMetadataRow:first-child > span:first-child::before { content: "From: "; }
+html[layout^="stargazer"] #related .ytContentMetadataViewModelLeadingIcon + .ytContentMetadataViewModelMetadataText::before { content: "Views: "; }
 } /* end kali-looks YouTube 2008 */
