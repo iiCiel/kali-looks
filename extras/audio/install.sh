@@ -39,6 +39,23 @@ else
   sed -i '/^\[sm-settings\]/a bluetooth.autoswitch-to-headset-profile=false' "$st"
 fi
 
+# volume boost: Plasma's "Raise maximum volume" (up to 150%), for the volume keys, the sound
+# icon and Settings > Sound, in every look (each has its own plasmaparc)
+kw=$(command -v kwriteconfig6 || command -v kwriteconfig5 || true)
+for d in $dirs; do
+  if [ -n "$kw" ]; then "$kw" --file "$d/plasmaparc" --group General --key RaiseMaximumVolume true
+  else
+    f="$d/plasmaparc"; touch "$f"; sed -i '/^RaiseMaximumVolume=/d' "$f"
+    grep -q '^\[General\]' "$f" || echo '[General]' >> "$f"
+    sed -i '/^\[General\]/a RaiseMaximumVolume=true' "$f"
+  fi
+done
+
 # now: reload both (sound cuts out for a second)
 systemctl --user restart wireplumber pipewire-pulse 2>/dev/null || true
-echo "Audio: headsets become the output when they connect, and the volume keys go to 100%."
+# the volume keys read that setting only when KDE's daemon starts (reloading just its audio
+# module leaves the keys dead until the next login), so restart the whole daemon
+if systemctl --user -q is-active plasma-kded6.service 2>/dev/null; then
+  systemctl --user restart plasma-kded6.service || true
+fi
+echo "Audio: headsets become the output when they connect, and the volume keys go up to 150%."

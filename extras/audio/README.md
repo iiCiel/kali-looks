@@ -10,11 +10,16 @@
   that sink past the headset's own level (they stopped at 55%). The installer turns that setting
   off (`wpctl settings --save bluetooth.autoswitch-to-headset-profile false`, kept in
   `~/.local/state/wireplumber`). The headset is then a normal device.
+- **Volume boost past 100%** (up to 150%), like VLC's boost: Plasma's "Raise maximum volume"
+  (`RaiseMaximumVolume=true` in `plasmaparc`, every look). Works for the volume keys, the sound
+  icon's slider and System Settings > Sound. Above 100% the sound is amplified in software and
+  can distort or clip.
 
 Trade-off: the headset's microphone doesn't switch on by itself for calls any more. Pick
 "Headset Head Unit" for it in System Settings > Sound (or the sound icon), and back to "A2DP"
 after. Bluetooth can't play good sound and use the mic at the same time either way.
 
 Undo: `rm ~/.config/pipewire/pipewire-pulse.conf.d/50-kali-looks-switch-on-connect.conf`,
-`wpctl settings --save bluetooth.autoswitch-to-headset-profile true`, then
+`wpctl settings --save bluetooth.autoswitch-to-headset-profile true`, untick "Raise maximum
+volume" in Settings > Sound, then
 `systemctl --user restart wireplumber pipewire-pulse`.
