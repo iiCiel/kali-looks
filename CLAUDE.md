@@ -8,6 +8,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
 2. **Desktop looks** (from a terminal inside the Xfce session):
    `looks setup xfce`, `looks setup macos`, `looks setup winxp`, `looks setup win7`, then `looks sessions`.
    Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
+   Test (macOS Tahoe): Reminders, Calendar and a clock sit at the desktop's top left; right-click the desktop
+   shows **Edit Widgets…**; in Reminders, + adds one and the circle checks it off.
 3. **Touchpad, touch screen, fingerprint and Startup Apps & Services:** `extras/touchpad/install.sh`,
    `extras/tablet/install.sh` (2-in-1 laptops), `extras/fingerprint/install.sh` (the person touches the reader to save a finger; skip if `lsusb`
    shows no reader libfprint supports) and `extras/startup/install.sh`. Then log out and in. Test:

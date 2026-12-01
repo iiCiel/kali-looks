@@ -337,6 +337,117 @@ def install_plasmoids():
             log(f"installed {src.name}")
 
 
+# --- desktop widgets, as on a Mac ----------------------------------------------------------
+# The Tahoe Shell bundles a Mac widget pack (Calendar, Clocks, World Clocks, Weather, Music,
+# Timer, Photos: jaxparrow07's Liquid Glass widgets) but installs it only from its setup
+# wizard. kali-looks installs it with the Shell's own code, so it gets the same Tahoe
+# adjustments, and adds a Reminders widget (looks/macos/widgets) built on the pack's glass
+# and colors.
+MAC_SRC = HOME / ".local/share/kali-looks/src/macos-tahoe"
+WIDGET_PACK = MAC_SRC / "src/offline/desktop-widgets/liquidglass-kde-widgets.tar.zst"
+PACK_PREFIX = "com.jaxparrow07.macoswidgets."
+PACK_STAMP = HOME / ".local/share/kali-looks/tahoe-widgets.stamp"
+REMINDERS = "org.kalilooks.widget.reminders"
+# a pack widget whose glass parts the Reminders widget borrows
+PACK_DONOR = PLASMOIDS / (PACK_PREFIX + "calendar") / "contents/ui"
+DONOR_FILES = ("components", "config/ConfigAppearance.qml", "config/GlassAppearancePage.qml",
+               "config/SliderField.qml")
+
+
+def install_widget_pack():
+    if not WIDGET_PACK.is_file():
+        return
+    stamp = f"{WIDGET_PACK.stat().st_size} {int(WIDGET_PACK.stat().st_mtime)}\n"
+    have = PACK_STAMP.read_text() if PACK_STAMP.exists() else ""
+    if have != stamp or not (PLASMOIDS / (PACK_PREFIX + "calendar")).is_dir():
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from steps import plasmoids; "
+                "plasmoids.install_desktop_widgets(True, None)")
+        r = subprocess.run([sys.executable, "-B", "-c", code, str(MAC_SRC / "src/scripts")],
+                           env={**os.environ, "MTTKDE_NO_CONFIRM": "1", "MAC_TAHOE_NO_UPDATE_CHECK": "true"},
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not (PLASMOIDS / (PACK_PREFIX + "calendar")).is_dir():
+            log("couldn't install the desktop widget pack: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+            return
+        PACK_STAMP.parent.mkdir(parents=True, exist_ok=True)
+        PACK_STAMP.write_text(stamp)
+        log("desktop widgets: Calendar, Clocks, World Clocks, Weather, Music, Timer, Photos")
+    # A Mac's widgets are full color on a clear desktop and turn to glass when a window
+    # opens (Widget style: Automatic). The pack's default is glass all the time.
+    off = '<entry name="autoStyle" type="Bool">\n            <default>false</default>'
+    for xml in PLASMOIDS.glob(PACK_PREFIX + "*/contents/config/main.xml"):
+        text = xml.read_text(encoding="utf-8")
+        if off in text:
+            xml.write_text(text.replace(off, off.replace("false", "true")), encoding="utf-8")
+
+
+def install_widgets():
+    """Our widgets, each with the pack's glass components copied in (rebuilt when the
+    repo's or the pack's files change)."""
+    for src in sorted((HERE / "widgets").iterdir()):
+        if not (src / "metadata.json").is_file():
+            continue
+        dst = PLASMOIDS / src.name
+        want = {f.relative_to(src): f for f in src.rglob("*") if f.is_file()}
+        if PACK_DONOR.is_dir():
+            for part in DONOR_FILES:
+                base = PACK_DONOR / part
+                for f in (base.rglob("*") if base.is_dir() else [base]):
+                    if f.is_file():
+                        want[Path("contents/ui") / f.relative_to(PACK_DONOR)] = f
+        same = dst.is_dir() and all((dst / rel).is_file() and (dst / rel).read_bytes() == f.read_bytes()
+                                    for rel, f in want.items())
+        if same:
+            continue
+        shutil.rmtree(dst, ignore_errors=True)
+        for rel, f in want.items():
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst / rel)
+        log(f"installed {src.name}")
+
+
+WIDGETS_PLACED = ".kali-looks-widgets-placed"
+PLACE_WIDGETS = """(function () {
+    const unit = Math.min(208, Math.max(160, Math.floor((screenGeometry(0).height - 188) / 3)));
+    const gap = 16, left = 48, top = 28;
+    const desk = Array.from(desktops()).find(d => d.screen === 0);
+    if (!desk || knownWidgetTypes.indexOf("REMINDERS") < 0) { print("not ready"); return; }
+    const have = desk.widgets().map(w => w.type);
+    // like a Mac's desktop after you add a few: Reminders (medium) on top, Calendar and Clock under it
+    const wanted = [
+        ["REMINDERS", left, top, 2 * unit + gap, unit, {widgetSize: "medium"}],
+        ["PREFIXcalendar", left, top + unit + gap, unit, unit, {}],
+        ["PREFIXclock-analog", left + unit + gap, top + unit + gap, unit, unit, {}],
+    ];
+    let placed = 0;
+    for (const [type, x, y, w, h, cfg] of wanted) {
+        if (have.indexOf(type) >= 0 || knownWidgetTypes.indexOf(type) < 0) continue;
+        const widget = desk.addWidget(type, x, y, w, h);
+        if (!widget) continue;
+        widget.currentConfigGroup = ["General"];
+        for (const k in cfg) widget.writeConfig(k, cfg[k]);
+        placed++;
+    }
+    print("placed: " + placed);
+})();""".replace("REMINDERS", REMINDERS).replace("PREFIX", PACK_PREFIX)
+
+
+def place_widgets():
+    """Once per look: put Reminders, Calendar and a clock on the desktop (top left).
+    Removed ones stay removed; Edit Widgets… (right-click the desktop) adds more."""
+    tree = (HOME / ".config").resolve()
+    mark = tree / WIDGETS_PLACED
+    if mark.exists() or not (PLASMOIDS / REMINDERS).is_dir():
+        return
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(PLACE_WIDGETS)
+    out = plasma_script(f.name)
+    os.unlink(f.name)
+    if out.startswith("placed:"):
+        mark.write_text("")
+        log("desktop widgets " + out)
+
+
 def no_bell():
     """The notification widget shows the banners, but a Mac has no bell icon in the menu
     bar: its button takes no space (banners and Control Center's list still work)."""
@@ -420,7 +531,8 @@ def kvantum(tree):
 # --- the desktop's right-click menu and Spotlight --------------------------------------
 def desktop_menu(tree):
     """A Mac's desktop menu has no "Enter Edit Mode" or "Display Configuration" (KDE's);
-    New Folder, sorting and Change Wallpaper have their KDE counterparts there already."""
+    New Folder, sorting and Change Wallpaper have their KDE counterparts there already.
+    It does have Edit Widgets… (KDE's "Add or Manage Widgets…", renamed in locale/)."""
     path = Path(tree) / "plasma-org.kde.plasma.desktop-appletsrc"
     if not path.exists():
         return
@@ -430,8 +542,9 @@ def desktop_menu(tree):
             continue
         for key in ("desktop edit mode", "edit mode", "_display_settings"):
             cfg.set(["ActionPlugins", str(n), "RightButton;NoModifier"], key, "false")
+        cfg.set(["ActionPlugins", str(n), "RightButton;NoModifier"], "add widgets", "true")
     if cfg.save():
-        log("desktop menu without Enter Edit Mode and Display Configuration")
+        log("desktop menu: Edit Widgets…, no Enter Edit Mode or Display Configuration")
 
 
 def spotlight(tree):
@@ -1101,12 +1214,15 @@ def main():
                         "kali-looks-tahoe-wallpaper.path"], check=False)
         screens_live()
         wallpaper_sync()
+        place_widgets()
         return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
     screens_watcher(tree)
     install_plasmoids()
+    install_widget_pack()
+    install_widgets()
     kvantum(tree)
     glass(tree)
     no_windows_effects(tree)

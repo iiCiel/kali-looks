@@ -1,0 +1,15 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.widget.reminders",
+    "Name": "Reminders",
+    "Description": "Keep on top of your to-dos: add, check off and edit reminders right on the desktop.",
+    "Icon": "org.gnome.Todo",
+    "Category": "Date and Time",
+    "FormFactors": ["desktop"],
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

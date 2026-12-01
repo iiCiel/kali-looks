@@ -1,0 +1,9 @@
+# kali-looks: the desktop's right-click menu opens the widget gallery as "Edit Widgets…",
+# as on a Mac (KDE: "Add or Manage Widgets…"). "en_KL" English variant, macOS Tahoe look only.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Add or Manage Widgets…"
+msgstr "Edit Widgets…"
