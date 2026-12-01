@@ -1,7 +1,11 @@
 #!/bin/sh
-# Exit 0 if <user> approved an admin step for kali-looks less than 30 minutes ago.
+# Exit 0 if <user> approved an admin step for kali-looks within the window
+# (30 minutes, or the minutes in /etc/kali-looks-auth-minutes: `looks auth <minutes>`).
 # The stamp lives in /run (root-only, cleared at reboot).
 case $1 in ''|*[!a-z0-9_-]*) exit 1 ;; esac
 f="/run/kali-looks-auth/$1"
 [ -f "$f" ] || exit 1
-[ $(( $(date +%s) - $(stat -c %Y "$f") )) -lt 1800 ]
+m=$(cat /etc/kali-looks-auth-minutes 2>/dev/null)
+case $m in ''|*[!0-9]*) m=30 ;; esac
+[ "$m" -ge 1 ] && [ "$m" -le 720 ] || m=30
+[ $(( $(date +%s) - $(stat -c %Y "$f") )) -lt $(( m * 60 )) ]

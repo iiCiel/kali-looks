@@ -212,6 +212,21 @@ for _f in dolphinstaterc konsolestaterc katestaterc kwritestaterc systemsettings
 done
 unset _f _l
 
+# Setting up the look you're logged in to: its shared files are links to its own copies,
+# and its installer refuses links it didn't make. Put real copies in their place for the
+# installer; settle_look_files files what it wrote back into the look's folder after.
+unlink_look_files() { # unlink_look_files <look>
+  local look=$1 line rel p store
+  while IFS= read -r line; do
+    [[ $line == "$look|"* ]] || continue
+    rel=${line#*|}; p="$HOME/$rel"; store="$CFG_ROOT/$look/.home/$rel"
+    [[ -L $p && $(readlink "$p") == "$store" ]] || continue
+    rm -f "$p"
+    if [[ -e $store || -L $store ]]; then cp -a "$store" "$p"; fi
+  done <<<"$LOOK_FILES_TABLE"
+}
+settle_look_files() { swap_look_files "$1" "$1"; }
+
 swap_look_files() { # swap_look_files <look now starting> [<look before>]
   local look=$1 prev=${2:-} rel owners owner p store keep line
   local -A by_path=()

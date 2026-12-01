@@ -9,7 +9,7 @@
 #   looks remove <look>            uninstall a look
 #   looks rebuild win7             rebuild Windows 7 after a Plasma update
 #   looks sessions remove          take the sessions off the login screen
-#   looks auth [remove]            one password covers 30 minutes of admin prompts
+#   looks auth [MIN|remove]        one password covers 30 (or MIN) minutes of admin prompts
 #   looks desktop-rights [remove]  with Remote Desktop on: the rights you have at the laptop
 #   looks sandbox <look> start|stop|shot NAME|run CMD   a hidden session, for testing
 #   looks wallpaper [look]         a look's wallpaper; fills in screens showing Plasma's blue default
@@ -110,7 +110,9 @@ cmd_setup() {
     cmd_sandbox "$id" start
   fi
   local stamp; stamp=$(mktemp); touch "$stamp"
+  [[ $SETUP_MODE == live ]] && unlink_look_files "$id"
   look_setup
+  [[ $SETUP_MODE == live ]] && settle_look_files "$id"
   touch "$LOOK_CFG/.ready"
   # the hidden session leaves KDE's global shortcuts switched off: the next login
   # puts KDE's defaults back (lib/shortcuts.py)
@@ -139,9 +141,14 @@ cmd_reset() {
   echo "  Run: looks setup $id"
 }
 
-# looks auth [remove]: one password covers 30 minutes of admin prompts
+# looks auth [MIN|remove]: one password covers 30 minutes (or MIN, up to 720) of admin prompts
 cmd_auth() {
   local script; script=$(mktemp)
+  local mins=30
+  if [[ ${1:-} =~ ^[0-9]+$ ]]; then
+    mins=$1; set -- install
+    (( mins >= 1 && mins <= 720 )) || { rm -f "$script"; die "Pick 1 to 720 minutes."; }
+  fi
   case ${1:-install} in
     install)
       {
@@ -149,17 +156,19 @@ cmd_auth() {
         echo "install -D -m 755 '$HERE/lib/root/kali-looks-auth-window' /usr/local/libexec/kali-looks-auth-window"
         echo "install -D -m 755 '$HERE/lib/root/kali-looks-auth-open' /usr/local/libexec/kali-looks-auth-open"
         echo "install -D -m 644 '$HERE/lib/root/49-kali-looks.rules' /etc/polkit-1/rules.d/49-kali-looks.rules"
+        echo "echo $mins > /etc/kali-looks-auth-minutes && chmod 644 /etc/kali-looks-auth-minutes"
         echo "mkdir -p /run/kali-looks-auth && chmod 755 /run/kali-looks-auth && touch '/run/kali-looks-auth/$(id -un)'"
       } > "$script"
-      pkexec bash "$script" || { rm -f "$script"; die "Couldn't set up the 30-minute window."; }
-      ok "One password now covers 30 minutes of admin prompts (undo: looks auth remove)." ;;
+      # always asks: opening the window (or changing its length) needs your password
+      pkexec /usr/local/libexec/kali-looks-auth-open 2>/dev/null; pkexec bash "$script" || { rm -f "$script"; die "Couldn't set up the window."; }
+      ok "One password now covers $mins minutes of admin prompts (undo: looks auth remove)." ;;
     remove)
       {
-        echo 'rm -f /etc/polkit-1/rules.d/49-kali-looks.rules /usr/local/libexec/kali-looks-auth-window /usr/local/libexec/kali-looks-auth-open'
+        echo 'rm -f /etc/polkit-1/rules.d/49-kali-looks.rules /etc/kali-looks-auth-minutes /usr/local/libexec/kali-looks-auth-window /usr/local/libexec/kali-looks-auth-open'
         echo 'rm -rf /run/kali-looks-auth'
       } > "$script"
       pkexec bash "$script" && ok "Back to a password for every admin step." ;;
-    *) die "usage: looks auth [remove]" ;;
+    *) die "usage: looks auth [MINUTES|remove]" ;;
   esac
   rm -f "$script"
 }

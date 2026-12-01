@@ -94,7 +94,7 @@ Chrome Remote Desktop starts its own desktop at boot, and the system then counts
 
 ## Fewer password prompts (optional)
 
-`looks auth` installs a polkit rule: after you type your password once, admin prompts from your desktop are skipped for 30 minutes. It covers any `pkexec` prompt, not only kali-looks, so leave it off on a machine you share. The window only opens or extends when you type your password, never on its own, and it ends at reboot. `looks auth remove` takes it out.
+`looks auth` installs a polkit rule: after you type your password once, admin prompts from your desktop are skipped for 30 minutes (`looks auth 120` makes it 2 hours; up to 720 minutes). It covers any `pkexec` prompt, not only kali-looks, so leave it off on a machine you share. The window only opens or extends when you type your password, never on its own, and it ends at reboot. `looks auth remove` takes it out.
 
 ## Windows 7: read this first
 
