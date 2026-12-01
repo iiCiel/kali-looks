@@ -8,9 +8,10 @@ extras/packettracer/install.sh    # after installing Packet Tracer; no password 
   captures) with the same weight, so a lab file came out as neither and showed Wireshark's
   "HEX" icon. `kali-looks-packettracer.xml` gives Packet Tracer's types more weight
   (`~/.local/share/mime`).
-- **Mac-style document icons** for `.pkt` `.pka` `.pkz` `.pks` `.pksz`: your icon theme's
-  blank page with Packet Tracer's own file icon on it (`make-icons.py`, PNGs from 32 to
-  256 px in `~/.local/share/icons/hicolor`). The artwork is taken from your installed
+- **Document icons in each look's style** for `.pkt` `.pka` `.pkz` `.pks` `.pksz`: each icon theme's
+  blank page with Packet Tracer's own file icon on it (`make-icons.py`), written into every icon
+  theme the looks use (KDE tries shorter names like "application" in the theme before
+  hicolor) and into hicolor. The artwork is taken from your installed
   Packet Tracer, so none of Cisco's artwork is kept in this repo.
 - **Double-click opens them in Packet Tracer.**
 

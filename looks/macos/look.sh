@@ -45,6 +45,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-controlcenter.py" "$MAC_SRC" || warn "Couldn't patch the Control Center"
   # right-click or press and hold a Control Center control to open its settings
   python3 "$LOOK_DIR/patch-controlcenter-settings.py" "$MAC_SRC" || warn "Couldn't add settings to the Control Center"
+  # its "… Settings" links, Screen Sharing and Screenshot start detached (they died with the popup)
+  python3 "$LOOK_DIR/patch-controlcenter-launch.py" "$MAC_SRC" || warn "Couldn't patch the Control Center's links"
   # the glass effect stops stalling the screen while popups animate (volume slider, opening)
   python3 "$LOOK_DIR/patch-glass-speed.py" "$MAC_SRC" || warn "Couldn't patch the glass effect's speed"
   # Launchpad tabs: My Apps right after Favorites, Kali's numbered folders under one "Kali Tools" tab
