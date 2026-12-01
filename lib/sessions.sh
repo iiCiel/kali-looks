@@ -289,6 +289,8 @@ cmd_session_hook() {
   # at the laptop meanwhile.
   if [[ ${CHROME_REMOTE_DESKTOP_SESSION:-} == 1 ]]; then
     echo "$(date '+%F %T') session=$ds (Chrome Remote Desktop) look=base, ~/.config left as is" >>"$SESSION_LOG"
+    # its Xfce menu bar needs vala-panel's registrar, unless a Plasma look is running here
+    pgrep -u "$(id -u)" -x plasmashell >/dev/null || appmenu_for_look base >>"$SESSION_LOG" 2>&1 || true
     [[ -d $BASE_CFG ]] && echo "$BASE_CFG"
     return 0
   fi
@@ -316,6 +318,7 @@ cmd_session_hook() {
     swap_look_files "$look" "$prev"
     state_set ACTIVE "$look"
     fix_polkit_agent
+    appmenu_for_look "$look"
     look_only_autostart "$look" "$target"
     unused_autostart "$target"
     python3 "$HERE/lib/same-keyring.py" "$target" || true
@@ -394,6 +397,47 @@ cmd_keep_display() {
     systemctl --user show-environment 2>/dev/null | grep -q '^DISPLAY=' && continue
     restore_session_env
   done
+}
+# The global menu's registrar (com.canonical.AppMenu.Registrar) collects the menus of apps
+# that send them through it: plain Qt apps like Cisco Packet Tracer (AppImages bring their
+# own Qt, without KDE's). Xfce's macOS look uses vala-panel's registrar; Plasma's menu bar
+# only reads KDE's (kded's appmenu module). Whichever starts first holds the name for the
+# whole user bus, and a Plasma look that got vala-panel's showed those apps without their
+# menus (Packet Tracer: just "Edit" and "View", no File, Options...). In the Plasma looks,
+# vala-panel's can't start (a user D-Bus service in its place that does nothing) and KDE's
+# takes the name; logging into Xfce gives it back.
+APPMENU_OVERRIDE="$LOCAL_SHARE/dbus-1/services/com.canonical.AppMenu.Registrar.service"
+registrar_pid() {
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus / \
+    org.freedesktop.DBus.GetConnectionUnixProcessID string:com.canonical.AppMenu.Registrar 2>/dev/null \
+    | awk '/uint32/{print $2}' || true
+}
+vala_registrar_running() {
+  local p; p=$(registrar_pid)
+  [[ -n $p && $(ps -o cmd= -p "$p" 2>/dev/null) == *vala-panel/appmenu-registrar* ]] && echo "$p"
+}
+appmenu_for_look() { # appmenu_for_look <look>, before its session starts
+  local p
+  if [[ $1 == base ]]; then
+    if grep -qs kali-looks "$APPMENU_OVERRIDE"; then rm -f "$APPMENU_OVERRIDE"; fi
+  else
+    mkdir -p "${APPMENU_OVERRIDE%/*}"
+    printf '%s\n' '[D-BUS Service]' \
+      "# kali-looks: Plasma looks use KDE's registrar (kded appmenu), not vala-panel's (lib/sessions.sh)" \
+      'Name=com.canonical.AppMenu.Registrar' 'Exec=/bin/false' >"$APPMENU_OVERRIDE"
+  fi
+  dbus-send --session --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig 2>/dev/null || true
+  if [[ $1 != base ]] && p=$(vala_registrar_running); then kill "$p" 2>/dev/null || true; fi
+}
+claim_appmenu() { # in a running Plasma session: KDE's registrar holds the name, or gets it
+  local p
+  p=$(registrar_pid)
+  [[ -n $p && $(ps -o comm= -p "$p" 2>/dev/null) == kded6 ]] && return 0
+  # vala-panel's got there first (or held it when kded started, so kded couldn't take it)
+  if p=$(vala_registrar_running); then kill "$p" 2>/dev/null || true; sleep 0.5; fi
+  qdbus org.kde.kded6 /kded org.kde.kded6.unloadModule appmenu >/dev/null 2>&1 || true
+  qdbus org.kde.kded6 /kded org.kde.kded6.loadModule appmenu >/dev/null 2>&1 || true
+  echo "$(date '+%F %T') session-start: global menu registrar back to KDE (vala-panel's had it)" >>"$SESSION_LOG"
 }
 start_keep_display() {
   systemctl --user stop kali-looks-keep-display.service 2>/dev/null || true
@@ -619,6 +663,7 @@ cmd_session_start() {
   reset_portals restart
   local q; q=$(command -v qdbus6 || command -v qdbus) || return 0
   local i; for i in $(seq 20); do "$q" org.kde.plasmashell /PlasmaShell >/dev/null 2>&1 && break; sleep 1; done
+  claim_appmenu
   local wp; wp=$(look_wallpaper "$look")
   if [[ -n $wp ]]; then
     apply_wallpapers "$q" "$wp" >/dev/null || true
