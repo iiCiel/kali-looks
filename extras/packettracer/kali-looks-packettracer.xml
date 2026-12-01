@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- kali-looks: .pkt files are Cisco Packet Tracer's. Wireshark also claims *.pkt (old
+     EtherPeek captures) with the same weight, so a .pkt file came out as neither and showed
+     Wireshark's hex icon. Packet Tracer's glob weighs more; and every Packet Tracer type
+     gets its document icon (made by make-icons.py). Installed into ~/.local/share/mime. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pkt">
+    <comment>Packet Tracer network</comment>
+    <glob pattern="*.pkt" weight="60"/>
+    <icon name="application-x-pkt"/>
+  </mime-type>
+  <mime-type type="application/x-pka">
+    <comment>Packet Tracer activity</comment>
+    <glob pattern="*.pka" weight="60"/>
+    <icon name="application-x-pka"/>
+  </mime-type>
+  <mime-type type="application/x-pkz">
+    <comment>Packet Tracer network (with its files)</comment>
+    <glob pattern="*.pkz" weight="60"/>
+    <icon name="application-x-pkz"/>
+  </mime-type>
+  <mime-type type="application/x-pks">
+    <comment>Packet Tracer script module</comment>
+    <glob pattern="*.pks" weight="60"/>
+    <icon name="application-x-pks"/>
+  </mime-type>
+  <mime-type type="application/x-pksz">
+    <comment>Packet Tracer script module (with its files)</comment>
+    <glob pattern="*.pksz" weight="60"/>
+    <icon name="application-x-pksz"/>
+  </mime-type>
+</mime-info>
