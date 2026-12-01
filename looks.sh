@@ -192,6 +192,8 @@ cmd_desktop_rights() {
 cmd_install() {
   mkdir -p "$BIN_DIR"
   ln -sf "$HERE/looks.sh" "$BIN_DIR/looks"
+  # links from AppImages (Packet Tracer's "Log in"...) open with the system's own libraries
+  install -m755 "$HERE/lib/xdg-open" "$BIN_DIR/xdg-open"
   # 0.1 kept its state in ~/.config/kali-looks
   [[ -f $STATE || ! -f $HOME/.config/kali-looks/state ]] || { mkdir -p "$DATA_DIR"; cp "$HOME/.config/kali-looks/state" "$STATE"; }
   ok "Installed: $BIN_DIR/looks  (make sure $BIN_DIR is on your PATH)"

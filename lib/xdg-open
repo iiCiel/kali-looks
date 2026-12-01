@@ -1,0 +1,13 @@
+#!/bin/sh
+# kali-looks: xdg-open that opens links with the system's own libraries.
+# Installed as ~/.local/bin/xdg-open (ahead of /usr/bin on PATH) by `looks.sh install`.
+# AppImages (Cisco Packet Tracer...) run with LD_LIBRARY_PATH pointing at the Qt they
+# carry, and every program they start inherits it: KDE's kde-open then loads that older
+# Qt and dies ("libQt6Core.so.6: version `Qt_6.11' not found"), so "Log in", "Help" and
+# links in those apps open nothing. Drop the AppImage's library path first.
+if [ -n "${APPIMAGE:-}${APPDIR:-}" ] || [ -n "${LD_LIBRARY_PATH:-}" ]; then
+  unset LD_LIBRARY_PATH LD_PRELOAD QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH \
+    QT_QPA_PLATFORM_PLUGIN_PATH PYTHONHOME PYTHONPATH PERLLIB GSETTINGS_SCHEMA_DIR \
+    APPDIR APPIMAGE ARGV0 OWD
+fi
+exec /usr/bin/xdg-open "$@"
