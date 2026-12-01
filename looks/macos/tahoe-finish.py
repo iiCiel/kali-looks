@@ -405,6 +405,64 @@ def install_widgets():
         log(f"installed {src.name}")
 
 
+# Edit Widgets… opens a Mac-style gallery (looks/macos/gallery) instead of KDE's side panel:
+# installed into this look's own copy of the Plasma shell, which views/Desktop.qml is
+# pointed at, shown as a sheet at the bottom of the screen.
+GALLERY_MARK = "/* kali-looks: gallery */"
+GALLERY_EDITS = [
+    ('Qt.resolvedUrl("../explorer/WidgetExplorer.qml")',
+     'Qt.resolvedUrl("../explorer/MacWidgetGallery.qml") ' + GALLERY_MARK),
+    ("    property QtObject widgetExplorer\n",
+     "    property QtObject widgetExplorer\n"
+     "    readonly property bool galleryOpen: sidePanelStack.state === \"widgetExplorer\" " + GALLERY_MARK + "\n"),
+    ("scale: containment?.plasmoid.corona.editMode ? scaleFactor : 1",
+     "scale: containment?.plasmoid.corona.editMode && !root.galleryOpen ? scaleFactor : 1 " + GALLERY_MARK),
+    ("active: containment?.plasmoid.corona.editMode || editModeUiTimer.running",
+     "active: (containment?.plasmoid.corona.editMode || editModeUiTimer.running) && !root.galleryOpen " + GALLERY_MARK),
+    ("location: sideBarOnRightEdge ? PlasmaCore.Types.RightEdge : PlasmaCore.Types.LeftEdge",
+     "location: root.galleryOpen ? PlasmaCore.Types.Floating : sideBarOnRightEdge ? PlasmaCore.Types.RightEdge : PlasmaCore.Types.LeftEdge " + GALLERY_MARK),
+    ("        x: {\n            let result = desktop.x;",
+     "        x: {\n            if (root.galleryOpen) { " + GALLERY_MARK + "\n"
+     "                return desktop.x + Math.round((desktop.screenGeometry.width - sidePanel.width) / 2);\n"
+     "            }\n            let result = desktop.x;"),
+    ("y: desktop.y + (containment ? referenceRect.y : 0)",
+     "y: root.galleryOpen ? desktop.y + desktop.screenGeometry.height - sidePanel.height - 100 " + GALLERY_MARK + "\n"
+     "           : desktop.y + (containment ? referenceRect.y : 0)"),
+    ("height: containment ? sidePanel.referenceRect.height - sidePanel.margins.top - sidePanel.margins.bottom : 1000",
+     "height: root.galleryOpen && item ? item.implicitHeight " + GALLERY_MARK + "\n"
+     "                : containment ? sidePanel.referenceRect.height - sidePanel.margins.top - sidePanel.margins.bottom : 1000"),
+]
+
+
+def widget_gallery(shell):
+    """shell: the look's Plasma shell package (…/plasma/shells/org.kde.plasma.desktop)."""
+    shell = Path(shell)
+    desktop = shell / "contents/views/Desktop.qml"
+    if not desktop.is_file():
+        return
+    src = HERE / "gallery"
+    explorer = shell / "contents/explorer"
+    changed = False
+    for f in [src / "MacWidgetGallery.qml"] + sorted((src).rglob("*.js")) + sorted((src / "previews").glob("*.png")):
+        rel = f.relative_to(src)
+        dst = explorer / (rel if rel.name == "MacWidgetGallery.qml" else Path("gallery") / rel)
+        if not dst.is_file() or dst.read_bytes() != f.read_bytes():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst)
+            changed = True
+    text = desktop.read_text()
+    if GALLERY_MARK not in text:
+        if all(text.count(old) == 1 for old, _ in GALLERY_EDITS):
+            for old, new in GALLERY_EDITS:
+                text = text.replace(old, new, 1)
+            desktop.write_text(text)
+            changed = True
+        else:
+            log("widget gallery: Plasma's Desktop.qml changed upstream; KDE's widget panel stays")
+    if changed:
+        log("Edit Widgets… opens the Mac widget gallery")
+
+
 WIDGETS_PLACED = ".kali-looks-widgets-placed"
 PLACE_WIDGETS = """(function () {
     const unit = Math.min(208, Math.max(160, Math.floor((screenGeometry(0).height - 188) / 3)));
@@ -1223,6 +1281,7 @@ def main():
     install_plasmoids()
     install_widget_pack()
     install_widgets()
+    widget_gallery(Path(tree) / ".home/.local/share/plasma/shells/org.kde.plasma.desktop")
     kvantum(tree)
     glass(tree)
     no_windows_effects(tree)
