@@ -1,0 +1,20 @@
+# Audio
+
+`./install.sh` (as yourself, no password). Sound cuts out for a second while it reloads.
+
+- **Headset becomes the output when it connects**, like Windows, and sound goes back to the laptop
+  when it disconnects. pipewire-pulse's `module-switch-on-connect`, in
+  `~/.config/pipewire/pipewire-pulse.conf.d/` of your own config, linked into every look.
+- **Volume keys go to 100% on Bluetooth headsets.** WirePlumber's "auto-switch to headset profile"
+  (on by default) puts a stand-in sink in front of the headset; Plasma's volume keys can't raise
+  that sink past the headset's own level (they stopped at 55%). The installer turns that setting
+  off (`wpctl settings --save bluetooth.autoswitch-to-headset-profile false`, kept in
+  `~/.local/state/wireplumber`). The headset is then a normal device.
+
+Trade-off: the headset's microphone doesn't switch on by itself for calls any more. Pick
+"Headset Head Unit" for it in System Settings > Sound (or the sound icon), and back to "A2DP"
+after. Bluetooth can't play good sound and use the mic at the same time either way.
+
+Undo: `rm ~/.config/pipewire/pipewire-pulse.conf.d/50-kali-looks-switch-on-connect.conf`,
+`wpctl settings --save bluetooth.autoswitch-to-headset-profile true`, then
+`systemctl --user restart wireplumber pipewire-pulse`.

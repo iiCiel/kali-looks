@@ -14,6 +14,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
    tapping the touchpad clicks, a two-finger pinch magnifies the screen, swiping the touch screen
    scrolls a web page, the login screen takes a finger, and `startup-settings` opens (also System
    Settings > System > Startup Apps & Services).
+   Bluetooth audio: `extras/audio/install.sh` (Test: connecting a headset makes it the output,
+   and the volume-up key goes past 55% on it).
    If Cisco Packet Tracer is installed: `extras/packettracer/install.sh` (Test: a .pkt file shows
    Packet Tracer's document icon and opens in it).
 4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
