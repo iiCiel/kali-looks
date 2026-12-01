@@ -1,0 +1,39 @@
+#!/bin/sh
+# kali-looks-launchpad-hide APP.desktop   hide an app from the Launchpad and app menus
+# kali-looks-launchpad-hide --restore     bring back every app hidden this way
+# The app stays installed (and still opens its files and links): its .desktop file gets
+# NoDisplay=true, in your own copy in ~/.local/share/applications. Used by the Launchpad's
+# "Remove from Launchpad" (patch-launcher-hide.py).
+set -e
+APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+refresh() { kbuildsycoca6 >/dev/null 2>&1 || kbuildsycoca5 >/dev/null 2>&1 || true; }
+
+if [ "${1:-}" = --restore ]; then
+  for f in "$APPS"/*.desktop; do
+    case "$(sed -n 's/^X-KaliLooks-Hidden=//p' "$f" 2>/dev/null)" in
+      copy) rm -f "$f"; echo "back: ${f##*/}" ;;
+      own) sed -i '/^X-KaliLooks-Hidden=/d; s/^NoDisplay=true$/NoDisplay=false/' "$f"; echo "back: ${f##*/}" ;;
+    esac
+  done
+  refresh; exit 0
+fi
+
+src=${1#file://}
+[ -f "$src" ] || { echo "usage: kali-looks-launchpad-hide APP.desktop | --restore" >&2; exit 2; }
+id=${src##*/}
+dst="$APPS/$id"
+mkdir -p "$APPS"
+if [ -f "$dst" ]; then
+  grep -q '^X-KaliLooks-Hidden=' "$dst" || mark=own
+else
+  cp "$src" "$dst"; mark=copy
+fi
+# NoDisplay=true in the [Desktop Entry] group (replace it, or add it under the group line)
+if grep -q '^NoDisplay=' "$dst"; then
+  sed -i 's/^NoDisplay=.*/NoDisplay=true/' "$dst"
+else
+  sed -i '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "$dst"
+fi
+[ -n "${mark:-}" ] && sed -i "0,/^NoDisplay=true\$/s//NoDisplay=true\nX-KaliLooks-Hidden=$mark/" "$dst"
+refresh
+echo "hidden: $id (undo: kali-looks-launchpad-hide --restore)"

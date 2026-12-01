@@ -49,6 +49,9 @@ look_setup() {
   python3 "$LOOK_DIR/patch-glass-speed.py" "$MAC_SRC" || warn "Couldn't patch the glass effect's speed"
   # Launchpad tabs: My Apps right after Favorites, Kali's numbered folders under one "Kali Tools" tab
   python3 "$LOOK_DIR/patch-launcher-tabs.py" "$MAC_SRC" || warn "Couldn't patch the Launchpad tabs"
+  # Launchpad: a name cut short shows whole on hover; right-click > Remove from Launchpad
+  python3 "$LOOK_DIR/patch-launcher-hide.py" "$MAC_SRC" || warn "Couldn't patch the Launchpad's hover and remove"
+  install -Dm755 "$LOOK_DIR/launchpad-hide" "$BIN_DIR/kali-looks-launchpad-hide"
   log "Installing macOS Tahoe into its session (asks for your password; takes a few minutes)"
   # shellcheck disable=SC2016
   look_root env MTTKDE_NO_CONFIRM=1 MAC_TAHOE_NO_UPDATE_CHECK=true MTTKDE_NO_GRUB_MODIFY=1 \
