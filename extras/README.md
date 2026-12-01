@@ -8,7 +8,7 @@ Optional tools that go with kali-looks.
 | [touchpad](touchpad) | Tap to click, two-finger pinch to magnify the screen, and real touch on the touch screen (swipe to scroll, pinch to zoom), in every look. | Laptops. |
 | [tablet](tablet) | Tablet mode for 2-in-1 laptops: the screen turns with the laptop, keyboard off and on-screen keyboard when folded, pen and touch kept on the laptop's screen; Rnote, Xournal++ and Krita for the pen. | Convertibles with a pen. |
 | [audio](audio) | A Bluetooth headset becomes the sound output as soon as it connects, and the volume keys go all the way up on it, with a boost up to 150%. | Bluetooth headsets and speakers. |
-| [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Mac-style document icons, double-click opens them. | After installing Packet Tracer. |
+| [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Packet Tracer's own file icons, double-click opens them. | After installing Packet Tracer. |
 | [fingerprint](fingerprint) | Log in by touching the fingerprint reader (login screen and KDE lock screen). | Laptops with a supported reader. |
 | [desktop2](desktop2) | An exact copy of your own desktop on a second screen (Ctrl+Alt+F8), opened and closed from the macOS Tahoe Control Center. Erased when you close it. | Trying settings, installs, labs. Not for untrusted files: it has your real logins and is online. |
 | [ctfmac](ctfmac) | A Kali desktop in Docker, in your browser, with the macOS (Xfce) look, the Claude app and Claude Code. None of your logins are in it. Erased when you close it. | CTFs and anything untrusted. |

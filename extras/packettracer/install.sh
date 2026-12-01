@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cisco Packet Tracer's files as its own: run as yourself after installing Packet Tracer.
 #  - .pkt files are Packet Tracer networks (Wireshark claims *.pkt too, and won)
-#  - Mac-style document icons for .pkt .pka .pkz .pks .pksz
+#  - Packet Tracer's own file icons for .pkt .pka .pkz .pks .pksz (as on Windows)
 #  - double-click opens them in Packet Tracer
 # No password needed: it all goes in ~/.local/share.
 set -e

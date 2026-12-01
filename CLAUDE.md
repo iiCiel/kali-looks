@@ -17,7 +17,7 @@ for the password themselves (pkexec / sudo popups) when they need root.
    Bluetooth audio: `extras/audio/install.sh` (Test: connecting a headset makes it the output,
    and the volume-up key goes past 100%, up to 150%).
    If Cisco Packet Tracer is installed: `extras/packettracer/install.sh` (Test: a .pkt file shows
-   Packet Tracer's document icon and opens in it).
+   Packet Tracer's own icon (envelope and magnifier) and opens in it).
 4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
    `extras/desktop2/install.sh`. Test: Control Center → Desktop 2 opens a copy on Ctrl+Alt+F8;
    clicking the button again closes it and deletes its changes.

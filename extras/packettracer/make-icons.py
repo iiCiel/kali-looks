@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Document icons for Packet Tracer's files, in the style of each look: the icon theme's own
-blank document page with Packet Tracer's file icon on it, as a Mac (or Windows) shows
-documents. Packet Tracer only ships 48-pixel icons, blurry at desktop size; on the theme's
-sharp page they stay small and crisp.
+"""File icons for Packet Tracer's files: Packet Tracer's own file icon (the one Windows shows),
+at every size. Packet Tracer only ships it at 48 pixels; larger sizes are smoothly enlarged
+from it. (An earlier version drew it small on the icon theme's blank page, Mac-style; that
+looked like a broken preview.)
 
 The icons go into every icon theme the looks use (~/.local/share/icons/<theme>/...), not
 just hicolor: KDE's icon search tries shorter names inside the theme ("application") before
@@ -31,11 +31,7 @@ ICON_BASES = [SHARE / "icons", HOME / ".icons", Path("/usr/local/share/icons"), 
 LOOKS_CFG = SHARE / "kali-looks/config"
 # file type -> Packet Tracer's own art for it
 TYPES = {"pkt": "pkt.png", "pka": "pka.png", "pkz": "pkz.png", "pks": "pkt.png", "pksz": "pksz.png"}
-PAGE_NAMES = ("application-x-generic", "text-x-generic", "unknown", "application-octet-stream")
 SKIP_THEMES = {"hicolor", "breeze", "breeze-dark", "oxygen", "oxygen-icons5", "Adwaita", "gnome"}
-PLAIN_PAGE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-<path d="M14 2h26l14 14v44a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fafafa" stroke="#c8c8c8"/>
-<path d="M40 2v12a2 2 0 0 0 2 2h12" fill="#e9e9e9" stroke="#c8c8c8"/></svg>"""
 
 
 # ---- Packet Tracer's art ----------------------------------------------------------------
@@ -127,65 +123,28 @@ def mime_dirs(idx):
     return out
 
 
-def find_page(theme, dirs):
-    """The theme's own blank document: (svg text) or (png path), the largest there is."""
-    best = None
-    for name in PAGE_NAMES:
-        for sub, size, _ in sorted(dirs, key=lambda d: -d[1]):
-            for b in ICON_BASES:
-                for ext in ("svg", "png"):
-                    p = b / theme / sub / f"{name}.{ext}"
-                    if p.is_file():  # (a link to an existing file counts)
-                        if ext == "svg":
-                            return ("svg", p.read_text(errors="replace"))
-                        best = best or ("png", p)
-        if best:
-            return best
-    return best
-
-
 # ---- drawing ------------------------------------------------------------------------------
 
-def svg_body(svg):
-    return svg[svg.index(">", svg.index("<svg")) + 1: svg.rindex("</svg>")]
 
-
-def svg_viewbox(svg):
-    import re
-    m = re.search(r'viewBox="([^"]+)"', svg)
-    return m.group(1) if m else "0 0 64 64"
-
-
-def page_png(page, size):
-    from PIL import Image
-    kind, src = page
-    if kind == "png":
-        return Image.open(src).convert("RGBA").resize((size, size), Image.LANCZOS)
-    if shutil.which("rsvg-convert"):
-        r = subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size)], input=src.encode(), capture_output=True)
-        if r.returncode == 0:
-            return Image.open(io.BytesIO(r.stdout)).convert("RGBA")
-    return page_png(("svg", PLAIN_PAGE), size) if src != PLAIN_PAGE else Image.new("RGBA", (size, size))
-
-
-def icon_png(page, logo, size):
-    from PIL import Image
-    im = page_png(page, size)
-    k = size / 64
-    mark = logo.resize((max(1, round(32 * k)), max(1, round(32 * k))), Image.LANCZOS)
-    im.alpha_composite(mark, (round(16 * k), round(22 * k)))
+def art_png(art, size):
+    """Packet Tracer's art at this size: as shipped at 48, smoothly scaled otherwise."""
+    from PIL import Image, ImageFilter
+    if art.size == (size, size):
+        return art.copy()
+    im = art.resize((size, size), Image.LANCZOS)
+    if size > art.size[0] * 1.5:  # enlarged a lot: sharpen the soft edges a little
+        im = im.filter(ImageFilter.UnsharpMask(radius=max(1, size / 96), percent=60, threshold=2))
     return im
 
 
-def icon_svg(page_svg, logo_path):
-    vb = svg_viewbox(page_svg)
-    x0, y0, w, h = (float(v) for v in vb.replace(",", " ").split())
-    k = w / 64
-    data = base64.b64encode(Path(logo_path).read_bytes()).decode()
+def art_svg(art):
+    """An SVG holding the art enlarged to 256 (for themes' scalable folders)."""
+    buf = io.BytesIO()
+    art_png(art, 256).save(buf, "PNG")
+    data = base64.b64encode(buf.getvalue()).decode()
     return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-            f'viewBox="{vb}">' + svg_body(page_svg) +
-            f'<image x="{x0 + 16 * k:g}" y="{y0 + 22 * k:g}" width="{32 * k:g}" height="{32 * k:g}" '
-            f'xlink:href="data:image/png;base64,{data}"/></svg>\n')
+            'width="256" height="256" viewBox="0 0 256 256">'
+            f'<image width="256" height="256" xlink:href="data:image/png;base64,{data}"/></svg>\n')
 
 
 # ---- main ---------------------------------------------------------------------------------
@@ -199,37 +158,35 @@ def main():
         logos = {t: art_for(t, art) for t in TYPES}
         logos = {t: p for t, p in logos.items() if p}
         if not logos:
-            print("Packet Tracer document icons: none (Packet Tracer not found)")
+            print("Packet Tracer file icons: none (Packet Tracer not found)")
             return 1
         imgs = {t: Image.open(p).convert("RGBA") for t, p in logos.items()}
 
-        # every theme the looks use, in its own folders and page style
+        # every theme the looks use, in its own folders
         for theme in themes_in_use():
             dirs = mime_dirs(theme_index(theme))
-            page = find_page(theme, dirs) or ("svg", PLAIN_PAGE)
             for sub, size, scalable in dirs:
                 out = SHARE / "icons" / theme / sub
                 out.mkdir(parents=True, exist_ok=True)
                 for typ in logos:
-                    if scalable and page[0] == "svg":
-                        (out / f"application-x-{typ}.svg").write_text(icon_svg(page[1], logos[typ]))
+                    for old in (out / f"application-x-{typ}.svg", out / f"application-x-{typ}.png"):
+                        old.unlink(missing_ok=True)
+                    if scalable:
+                        (out / f"application-x-{typ}.svg").write_text(art_svg(imgs[typ]))
                     else:
-                        icon_png(page, imgs[typ], size).save(out / f"application-x-{typ}.png")
+                        art_png(imgs[typ], size).save(out / f"application-x-{typ}.png")
             written[theme] = len(dirs)
 
         # hicolor: Xfce, GTK apps, and any theme without its own
-        tahoe = find_page("MacTahoeLiquidKde-Icons", mime_dirs(theme_index("MacTahoeLiquidKde-Icons"))) \
-            if theme_index("MacTahoeLiquidKde-Icons") else None
-        page = tahoe or ("svg", PLAIN_PAGE)
-        for size in (32, 48, 64, 96, 128, 256):
+        for size in (16, 22, 24, 32, 48, 64, 96, 128, 256):
             out = SHARE / "icons/hicolor" / f"{size}x{size}" / "mimetypes"
             out.mkdir(parents=True, exist_ok=True)
             for typ in logos:
-                icon_png(page, imgs[typ], size).save(out / f"application-x-{typ}.png")
+                art_png(imgs[typ], size).save(out / f"application-x-{typ}.png")
         for old in glob.glob(str(SHARE / "icons/hicolor/scalable/mimetypes/application-x-pk*.svg")):
             os.unlink(old)  # the first version (KDE found the theme's page before it)
-        written["hicolor"] = 6
-    print("Packet Tracer document icons (" + ", ".join(logos) + ") in: " +
+        written["hicolor"] = 9
+    print("Packet Tracer file icons (" + ", ".join(logos) + ") in: " +
           ", ".join(f"{t} ({n} sizes)" for t, n in written.items()))
     return 0
 
