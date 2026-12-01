@@ -579,6 +579,22 @@ DOCK_LABELS += [
     (TAHOE + "trashcan", "dock fisheye",
      "            id: trashIcon\n",
      "            id: trashIcon\n" + _fisheye("trashIcon", " " * 12)),
+    # Trash's tooltip area lies over its icon, and newer Qt (6.11 on Ciel) stops hover at
+    # that top MouseArea, so the icon's own HoverHandler never saw the pointer: the Trash
+    # only grew as a neighbour. The tooltip area reports the pointer too.
+    (TAHOE + "trashcan", "dock pointer from the tooltip area",
+     "        PlasmaCore.ToolTipArea {\n            anchors.fill: parent\n",
+     "        PlasmaCore.ToolTipArea {\n            anchors.fill: parent\n"
+     "            // kali-looks: dock pointer from the tooltip area\n"
+     "            HoverHandler {\n"
+     "                margin: 6\n"
+     "                readonly property real sceneX: hovered ? point.scenePosition.x : -1\n"
+     "                onSceneXChanged: {\n"
+     "                    const m = trashIcon.dockManager;\n"
+     "                    if (!m || !m.setDockPointer) return;\n"
+     "                    if (sceneX >= 0) m.setDockPointer(sceneX); else m.leaveDockPointer();\n"
+     "                }\n"
+     "            }\n"),
     (TAHOE + "downloads", "dock fisheye",
      "        id: downloadsIcon\n",
      "        id: downloadsIcon\n" + _fisheye("downloadsIcon", " " * 8)),
