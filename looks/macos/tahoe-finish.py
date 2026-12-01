@@ -114,6 +114,8 @@ TAHOE = "org.kde.mac-tahoe-liquid-kde."
 GLOBALMENU = "org.kde.mac.tahoe.liquid.globalmenu"
 TRAY = "org.kde.plasma.systemtray"
 SPOTLIGHT = "org.kalilooks.tahoe.spotlight"
+SPACER = "org.kde.plasma.panelspacer"
+CLOCK = "org.kde.plasma.digitalclock"
 # Not in a real Tahoe menu bar: the Acrylic Glass settings button and Bluetooth
 # (it's in Control Center; macOS shows it in the bar only if you turn that on).
 DROP = {TAHOE + "acrylicglass", TAHOE + "bluetooth"}
@@ -182,6 +184,19 @@ def fix_menu_bar(cfg, cid):
         rest = [a for a in order if a not in status]
         order = rest[:at] + status + rest[at:]
     cfg.set(c + ["General"], "AppletOrder", ";".join(map(str, order)))
+
+    # The small gaps beside the clock are fixed-width. Without expanding=false they
+    # stretch like the gap after the app menus, and the icons and clock end up a third
+    # and two thirds of the way across the bar (seen on Ciel after a live setup).
+    if status:
+        first = order.index(min(status, key=order.index))
+        for a in order[first:]:
+            if applets.get(a) == SPACER:
+                cfg.set(c + ["Applets", str(a), "Configuration", "General"], "expanding", "false")
+    for a, plugin in applets.items():
+        if plugin == CLOCK:
+            # the menu bar's own font size (10 pt), not one scaled to the bar's height
+            cfg.set(c + ["Applets", str(a), "Configuration", "Appearance"], "autoFontAndSize", "false")
 
     # A Mac's menu bar has no "Search" menu of its own (menu search lives in Help)
     for a, plugin in applets.items():
