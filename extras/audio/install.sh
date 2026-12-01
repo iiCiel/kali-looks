@@ -58,8 +58,8 @@ systemctl --user restart wireplumber pipewire-pulse 2>/dev/null || true
 A2DP=0000110b-0000-1000-8000-00805f9b34fb
 if command -v bluetoothctl >/dev/null; then
   sleep 3
-  for m in $(bluetoothctl devices Connected 2>/dev/null | awk '{print $2}'); do
-    bluetoothctl info "$m" 2>/dev/null | grep -qi "$A2DP" || continue
+  for m in $(timeout 5 bluetoothctl devices Connected 2>/dev/null | awk '{print $2}'); do
+    timeout 5 bluetoothctl info "$m" 2>/dev/null | grep -qi "$A2DP" || continue
     timeout 20 bluetoothctl connect "$m" "$A2DP" >/dev/null 2>&1 || true
   done
 fi
