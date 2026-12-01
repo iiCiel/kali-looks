@@ -11,6 +11,7 @@ Optional tools that go with kali-looks.
 | [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Packet Tracer's own file icons, double-click opens them. | After installing Packet Tracer. |
 | [fingerprint](fingerprint) | Log in by touching the fingerprint reader (login screen and KDE lock screen). | Laptops with a supported reader. |
 | [desktop2](desktop2) | An exact copy of your own desktop on a second screen (Ctrl+Alt+F8), opened and closed from the macOS Tahoe Control Center. Erased when you close it. | Trying settings, installs, labs. Not for untrusted files: it has your real logins and is online. |
+| [crd](crd) | Chrome Remote Desktop that shows your real screen when you're logged in at the laptop (a separate Xfce desktop at the login screen), kept after CRD updates, with the speakers and mic fixed after login. | Reaching the laptop from another computer or your phone. |
 | [ctfmac](ctfmac) | A Kali desktop in Docker, in your browser, with the macOS (Xfce) look, the Claude app and Claude Code. None of your logins are in it. Erased when you close it. | CTFs and anything untrusted. |
 
 ```bash
@@ -22,5 +23,6 @@ extras/audio/install.sh
 extras/packettracer/install.sh   # after installing Packet Tracer
 extras/fingerprint/install.sh   # saves a finger: touch the reader when it asks
 extras/desktop2/install.sh    # after `looks setup macos` if you want the Control Center button
+extras/crd/install.sh         # then register the laptop: see extras/crd/README.md
 extras/ctfmac/install.sh      # needs Docker and the Claude app installed (its apt key is reused)
 ```

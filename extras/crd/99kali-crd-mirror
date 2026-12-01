@@ -1,0 +1,2 @@
+// kali-looks: put the "show the laptop's own screen" patch back after Chrome Remote Desktop updates
+DPkg::Post-Invoke { "[ -x /usr/local/libexec/kali-crd-mirror ] && [ -f /opt/google/chrome-remote-desktop/shared_lib.py ] && /usr/bin/python3 -I /usr/local/libexec/kali-crd-mirror || true"; };

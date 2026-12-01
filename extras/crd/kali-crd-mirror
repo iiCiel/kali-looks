@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Make Chrome Remote Desktop show the laptop's own screen (like on Windows).
+
+Patches /opt/google/chrome-remote-desktop/shared_lib.py so that, when you're logged in
+at the laptop, CRD connects to that screen instead of starting a separate desktop. When
+nobody is logged in there (login screen, after a reboot) it starts its usual separate
+desktop, and switches to your screen as soon as you log in at the laptop.
+Re-applied after Chrome Remote Desktop updates by an apt hook (99kali-crd-mirror).
+Turn mirroring off without uninstalling: touch ~/.config/chrome-remote-desktop/no-mirror
+"""
+import hashlib
+import os
+import subprocess
+import sys
+import tempfile
+
+LIB = "/opt/google/chrome-remote-desktop/shared_lib.py"
+DPKG_SUMS = "/var/lib/dpkg/info/chrome-remote-desktop.md5sums"
+VERSION = "v3"
+MARK_OPEN = "# >>> kali-looks mirror"
+MARK_CLOSE = "# <<< kali-looks mirror"
+
+HOOK_OLD = '''  def launch_session(self, *args, **kwargs):
+    logging.info("Launching X server and X session.")
+    super(XDesktop, self).launch_session(*args, **kwargs)'''
+HOOK_NEW = '''  def launch_session(self, *args, **kwargs):
+    if _kali_mirror(self, *args):  # kali-looks: show the laptop's own screen
+      return
+    _kali_state["mirroring"] = False
+    logging.info("Launching X server and X session.")
+    super(XDesktop, self).launch_session(*args, **kwargs)
+    _kali_watch_for_physical(self)  # kali-looks'''
+# what earlier versions of this patch put in place of HOOK_OLD's first two lines
+HOOK_V1 = '''  def launch_session(self, *args, **kwargs):
+    if _kali_mirror(self, *args):  # kali-looks: show the laptop's own screen
+      return
+    logging.info("Launching X server and X session.")'''
+HOOK_V1_OLD = '''  def launch_session(self, *args, **kwargs):
+    logging.info("Launching X server and X session.")'''
+
+CLEAN_OLD = '''  g_desktop = None
+  unset_crd_systemd_env_vars()'''
+CLEAN_NEW = '''  g_desktop = None
+  if not _kali_state["mirroring"]:  # kali-looks: those belong to the laptop's session
+    unset_crd_systemd_env_vars()'''
+
+CODE = '''
+
+''' + MARK_OPEN + " " + VERSION + ''' >>>
+_kali_state = {"mirroring": False}
+
+
+def _kali_physical_display():
+  """DISPLAY and XAUTHORITY of this user's X session on the laptop's own screen."""
+  uid = os.getuid()
+  try:
+    sessions = subprocess.check_output(
+      ["loginctl", "list-sessions", "--no-legend"], text=True, timeout=5)
+  except Exception:
+    return None, None
+  for line in sessions.splitlines():
+    f = line.split()
+    if len(f) < 3 or f[1] != str(uid):
+      continue
+    try:
+      out = subprocess.check_output(
+        ["loginctl", "show-session", f[0], "-p", "Type", "-p", "State",
+         "-p", "Display", "-p", "Remote", "-p", "TTY", "-p", "Leader",
+         "-p", "Class"], text=True, timeout=5)
+    except Exception:
+      continue
+    p = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+    if (p.get("Type") != "x11" or p.get("Class") != "user"
+        or p.get("State") not in ("active", "online")
+        or p.get("Remote") == "yes" or not p.get("Display")
+        or "chrome-remote-desktop" in p.get("TTY", "")):
+      continue
+    display = p["Display"]
+    xauth = None
+    try:
+      with open("/proc/%s/environ" % p.get("Leader", ""), "rb") as fh:
+        env = dict(e.split("=", 1) for e in
+                   fh.read().decode(errors="ignore").split("\\0") if "=" in e)
+      xauth = env.get("XAUTHORITY")
+    except Exception:
+      pass
+    return display, xauth or os.path.expanduser("~/.Xauthority")
+  return None, None
+
+
+def _kali_x_alive(env):
+  try:
+    return subprocess.call(["xdpyinfo"], env=env, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10) == 0
+  except Exception:
+    return False
+
+
+def _kali_mirror(desktop, server_args=None, backoff_time=0):
+  if os.path.exists(os.path.expanduser(
+      "~/.config/chrome-remote-desktop/no-mirror")):
+    return False
+  display, xauth = _kali_physical_display()
+  if not display:
+    return False
+  env = dict(desktop.child_env)
+  env["DISPLAY"], env["XAUTHORITY"] = display, xauth
+  if not _kali_x_alive(env):
+    return False
+  desktop.child_env["DISPLAY"], desktop.child_env["XAUTHORITY"] = display, xauth
+  # These stand in for CRD's own X server and session: they end when you log out at
+  # the laptop, and CRD then starts its own separate desktop instead.
+  watch = ["/bin/sh", "-c", "while timeout 10 xdpyinfo >/dev/null 2>&1; do sleep 5; done"]
+  desktop.server_proc = subprocess.Popen(watch, env=desktop.child_env,
+                                         stdin=subprocess.DEVNULL)
+  desktop.session_proc = subprocess.Popen(watch, env=desktop.child_env,
+                                          stdin=subprocess.DEVNULL)
+  desktop.server_inhibitor.record_started(MINIMUM_PROCESS_LIFETIME, backoff_time)
+  desktop.session_inhibitor.record_started(MINIMUM_PROCESS_LIFETIME, backoff_time)
+  _kali_state["mirroring"] = True
+  logging.info("kali-looks: mirroring the laptop's own screen %s" % display)
+  return True
+
+
+def _kali_watch_for_physical(desktop):
+  """While CRD shows its own desktop, end it once you log in at the laptop, so the
+  next start mirrors your screen (and the two desktops never run side by side)."""
+  session = desktop.session_proc
+  if session is None or os.path.exists(os.path.expanduser(
+      "~/.config/chrome-remote-desktop/no-mirror")):
+    return
+
+  def watch():
+    while session.poll() is None:
+      time.sleep(3)
+      if _kali_physical_display()[0]:
+        logging.info("kali-looks: you logged in at the laptop; switching to its screen")
+        try:
+          session.terminate()
+        except Exception:
+          pass
+        return
+
+  threading.Thread(target=watch, daemon=True).start()
+''' + MARK_CLOSE + " " + VERSION + " <<<\n"
+
+
+def log(msg):
+    print("kali-crd-mirror: " + msg, file=sys.stderr)
+    subprocess.call(["logger", "-t", "kali-crd-mirror", msg])
+
+
+def unpatch(src):
+    """Remove any earlier version of this patch, giving back Google's text."""
+    start = src.find("\n\n" + MARK_OPEN)
+    if start >= 0:
+        end = src.find(MARK_CLOSE, start)
+        end = src.find("\n", end) + 1 if end >= 0 else len(src)
+        src = src[:start] + src[end:]
+    src = src.replace(HOOK_NEW, HOOK_OLD).replace(CLEAN_NEW, CLEAN_OLD)
+    if HOOK_V1 in src:
+        src = src.replace(HOOK_V1, HOOK_V1_OLD)
+    return src
+
+
+def dpkg_md5():
+    try:
+        for line in open(DPKG_SUMS):
+            md5, path = line.split(None, 1)
+            if "/" + path.strip() == LIB:
+                return md5
+    except OSError:
+        pass
+    return None
+
+
+def main():
+    if not os.path.isfile(LIB):
+        return 0
+    src = open(LIB).read()
+    if MARK_OPEN + " " + VERSION + " >>>" in src:
+        return 0
+    clean = unpatch(src)
+    want = dpkg_md5()
+    if want and hashlib.md5(clean.encode()).hexdigest() != want:
+        log("shared_lib.py doesn't match the installed package; not touching it")
+        return 1
+    if clean.count(HOOK_OLD) != 1 or clean.count(CLEAN_OLD) != 1:
+        log("this Chrome Remote Desktop version looks different; mirroring is off")
+        return 1
+    new = clean.replace(HOOK_OLD, HOOK_NEW).replace(CLEAN_OLD, CLEAN_NEW) + CODE
+    try:
+        compile(new, LIB, "exec")
+    except SyntaxError as e:
+        log("patch didn't compile (%s); left the file alone" % e)
+        return 1
+    st = os.stat(LIB)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LIB), prefix=".shared_lib.")
+    with os.fdopen(fd, "w") as fh:
+        fh.write(new)
+    os.chmod(tmp, st.st_mode & 0o7777)
+    os.replace(tmp, LIB)
+    log("patched (" + VERSION + ")")
+    # Pick it up now (CRD's own package scripts restart it before this hook runs).
+    subprocess.call(["systemctl", "try-restart", "chrome-remote-desktop@*.service"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

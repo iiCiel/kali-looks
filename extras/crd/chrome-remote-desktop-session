@@ -1,0 +1,5 @@
+# ~/.chrome-remote-desktop-session (kali-looks extras/crd)
+# The separate desktop Chrome Remote Desktop opens when nobody is logged in at the laptop
+# (login screen, just rebooted): your own Xfce, with your own settings.
+export DESKTOP_SESSION=xfce
+exec /etc/X11/Xsession /usr/bin/startxfce4

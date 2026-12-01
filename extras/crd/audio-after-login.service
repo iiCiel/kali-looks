@@ -1,0 +1,11 @@
+[Unit]
+Description=kali-looks: restart WirePlumber after login so the speakers and mic show up (Chrome Remote Desktop starts sound before you log in)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --user restart wireplumber.service
+
+[Install]
+WantedBy=graphical-session.target
