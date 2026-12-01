@@ -132,9 +132,11 @@ PlasmoidItem {
     onListNameChanged: { lastText = ""; rebuild(); }
 
     // --- the right-click menu ----------------------------------------------------------
+    WidgetStyle { id: kaliWidgetStyle }
     WidgetMenu {
         title: i18n("Reminders")
         current: root.widgetSize
+        extra: kaliWidgetStyle.items
         onSizePicked: (s) => Plasmoid.configuration.widgetSize = s
     }
 

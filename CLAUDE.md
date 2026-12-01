@@ -9,7 +9,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
    `looks setup xfce`, `looks setup macos`, `looks setup winxp`, `looks setup win7`, then `looks sessions`.
    Each takes a few minutes; win7 compiles for 10–30 min. Then log out and pick a look at the login screen.
    Test (macOS Tahoe): Reminders, Calendar and a clock sit at the desktop's top left; right-click the desktop
-   shows **Edit Widgets…**; in Reminders, + adds one and the circle checks it off.
+   shows **Edit Widgets…**; in Reminders, + adds one and the circle checks it off; right-click a widget →
+   **Widget Style → Solid** turns them all solid. Right-click anything, then ⇧⌘3: the screenshot shows the menu.
    Windows XP's Internet Explorer: after the first XP login, open
    https://greasyfork.org/scripts/492193 in it and click **Install** (Violentmonkey asks; this is Gplex,
    Google's old look). Then on www.google.com/gplex set Layout **Late 2011-Early 2012** and Gplex Settings

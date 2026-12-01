@@ -380,6 +380,70 @@ def install_widget_pack():
             xml.write_text(text.replace(off, off.replace("false", "true")), encoding="utf-8")
 
 
+WIDGET_STYLE = HERE / "widget-style/WidgetStyle.qml"
+
+
+def widget_style_menu():
+    """Widget Style (Automatic, Solid, Glass) in every pack widget's right-click menu,
+    for all the desktop's widgets at once, as in a Mac's Desktop & Dock settings. Without
+    it the choice sits two windows deep, per widget, in the Tahoe Settings app."""
+    src = WIDGET_STYLE.read_bytes()
+    for main in sorted(PLASMOIDS.glob(PACK_PREFIX + "*/contents/ui/main.qml")):
+        comp = main.parent / "components/WidgetStyle.qml"
+        if not comp.parent.is_dir():
+            continue
+        if not comp.is_file() or comp.read_bytes() != src:
+            comp.write_bytes(src)
+        text = main.read_text(encoding="utf-8")
+        if "kaliWidgetStyle" in text:
+            continue
+        new = re.sub(r"(\n([ \t]*)WidgetActions \{ id: commonActions \}\n)",
+                     r"\1\2WidgetStyle { id: kaliWidgetStyle }\n", text, count=1)
+        new = re.sub(r"(Plasmoid\.contextualActions: \[[^\]\n]*?), settingsEntry\]",
+                     r"\1].concat(kaliWidgetStyle.list, [settingsEntry])", new, count=1)
+        if new.count("kaliWidgetStyle") == 2:
+            main.write_text(new, encoding="utf-8")
+        else:
+            log(f"couldn't add Widget Style to {main.parents[2].name}'s menu")
+
+
+MENU_SHOTS_SRC = HERE / "menu-shots/menu-shots.c"
+MENU_SHOTS = HOME / ".local/share/kali-looks/menu-shots/menu-shots"
+
+
+def menu_shots(tree):
+    """⇧⌘3 / ⇧⌘4 / ⇧⌘5 take a screenshot while a menu is open, as on a Mac (an open
+    menu holds the keyboard on X11, so KDE's shortcuts never see the keys). Built here
+    from menu-shots.c; this look's autostart starts it, so it runs in the Tahoe session only."""
+    src = MENU_SHOTS_SRC.read_bytes()
+    built = MENU_SHOTS.with_name("menu-shots.c")
+    if not MENU_SHOTS.is_file() or not built.is_file() or built.read_bytes() != src:
+        MENU_SHOTS.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            r = subprocess.run(["cc", "-O2", "-o", str(MENU_SHOTS), str(MENU_SHOTS_SRC), "-lX11", "-lXi"],
+                               capture_output=True, text=True)
+        except OSError:
+            r = None
+        if not r or r.returncode != 0:
+            log("couldn't build menu-shots (needs gcc and libxi-dev): screenshots won't work over open menus")
+            return
+        built.write_bytes(src)
+        log("screenshot shortcuts work over open menus (menu-shots)")
+    entry = Path(tree) / "autostart/kali-looks-menu-shots.desktop"
+    text = f"""[Desktop Entry]
+Type=Application
+Name=kali-looks menu screenshots
+Comment=Screenshot shortcuts that also work while a menu is open
+Exec={MENU_SHOTS}
+NoDisplay=true
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
+"""
+    if not entry.is_file() or entry.read_text() != text:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(text)
+
+
 def install_widgets():
     """Our widgets, each with the pack's glass components copied in (rebuilt when the
     repo's or the pack's files change)."""
@@ -1292,7 +1356,9 @@ def main():
     screens_watcher(tree)
     install_plasmoids()
     install_widget_pack()
+    widget_style_menu()
     install_widgets()
+    menu_shots(tree)
     widget_gallery(Path(tree) / ".home/.local/share/plasma/shells/org.kde.plasma.desktop")
     kvantum(tree)
     glass(tree)

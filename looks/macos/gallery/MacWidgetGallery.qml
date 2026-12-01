@@ -116,6 +116,11 @@ Item {
             js += "if(w){w.currentConfigGroup=[\"General\"];w.writeConfig(\"" + widget.sizeKey + "\",\""
                 + ({ S: "small", M: "medium", L: "large" })[s] + "\");}";
         }
+        // the new widget takes the Widget Style the others have (right-click > Widget Style)
+        js += "var ours=function(v){return v.type.indexOf(\"com.jaxparrow07.macoswidgets.\")===0||v.type===\"org.kalilooks.widget.reminders\";};"
+            + "var o=w&&ours(w)&&Array.from(d.widgets()).find(function(v){return v.id!=w.id&&ours(v);});"
+            + "if(o){o.currentConfigGroup=[\"General\"];var a=String(o.readConfig(\"autoStyle\",true))!==\"false\",m=Number(o.readConfig(\"styleMode\",0));"
+            + "w.currentConfigGroup=[\"General\"];w.writeConfig(\"autoStyle\",a);w.writeConfig(\"styleMode\",m);}";
         js += "})()";
         shell.connectSource("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '" + js + "'");
     }

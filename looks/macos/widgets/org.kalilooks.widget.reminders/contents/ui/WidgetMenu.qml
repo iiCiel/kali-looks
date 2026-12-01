@@ -1,5 +1,5 @@
 // kali-looks: a desktop widget's right-click menu, in a Mac's order:
-//   Edit "Name"…  |  ✓ Small / Medium / Large  |  Edit Widgets…  Remove Widget
+//   Edit "Name"…  |  ✓ Small / Medium / Large  |  [extra]  |  Edit Widgets…  Remove Widget
 // (Plasma's own Configure, Remove and Enter Edit Mode items are hidden: Edit Widgets…
 // opens the widget gallery and lets you move widgets, as on a Mac.)
 import QtQuick
@@ -13,6 +13,7 @@ QtObject {
     property var sizes: ["small", "medium", "large"]
     property string current: "small"
     property bool configurable: true
+    property var extra: []
     signal sizePicked(string size)
 
     function sizeIcon(s) { return menu.current === s ? "checkmark" : ""; }
@@ -51,7 +52,9 @@ QtObject {
     ]
 
     Component.onCompleted: {
-        Plasmoid.contextualActions = menu.actions;
+        // extra (Widget Style) goes after the sizes
+        const all = Array.from(menu.actions);
+        Plasmoid.contextualActions = all.slice(0, 5).concat(menu.extra, all.slice(5));
         for (const name of ["configure", "remove"]) {
             const a = Plasmoid.internalAction(name);
             if (a) a.visible = false;
