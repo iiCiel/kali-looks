@@ -71,6 +71,10 @@ Item {
         Qt.callLater(() => { if (main.containment && main.containment.corona) main.containment.corona.editMode = false; });
     }
     Component.onDestruction: {
+        // however it closes (Done, Esc, or Plasma closing it), editing ends with it
+        if (main.containment && main.containment.corona) {
+            main.containment.corona.editMode = false;
+        }
         if (root.widgetExplorer) {
             root.widgetExplorer.widgetsModel.searchTerm = "";
             if (!pendingUninstallTimer.running) {

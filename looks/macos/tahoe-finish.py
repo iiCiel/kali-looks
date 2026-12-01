@@ -415,6 +415,12 @@ GALLERY_EDITS = [
     ("    property QtObject widgetExplorer\n",
      "    property QtObject widgetExplorer\n"
      "    readonly property bool galleryOpen: sidePanelStack.state === \"widgetExplorer\" " + GALLERY_MARK + "\n"),
+    # Plasma turns its edit mode on with the widget panel (and again as it closes); the
+    # gallery leaves it off, so once it's closed, however that happened, it's off again
+    ("    readonly property bool galleryOpen: sidePanelStack.state === \"widgetExplorer\" " + GALLERY_MARK + "\n",
+     "    readonly property bool galleryOpen: sidePanelStack.state === \"widgetExplorer\" " + GALLERY_MARK + "\n"
+     "    onGalleryOpenChanged: if (!galleryOpen) galleryEditEnd.restart() " + GALLERY_MARK + "\n"
+     "    Timer { id: galleryEditEnd; interval: 300; onTriggered: if (root.containment) root.containment.plasmoid.corona.editMode = false } " + GALLERY_MARK + "\n"),
     ("scale: containment?.plasmoid.corona.editMode ? scaleFactor : 1",
      "scale: containment?.plasmoid.corona.editMode && !root.galleryOpen ? scaleFactor : 1 " + GALLERY_MARK),
     ("active: containment?.plasmoid.corona.editMode || editModeUiTimer.running",
@@ -450,15 +456,21 @@ def widget_gallery(shell):
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, dst)
             changed = True
+    # each edit once, in order (a later one can build on an earlier one); nothing is
+    # written unless every edit that's still missing finds its place
     text = desktop.read_text()
-    if GALLERY_MARK not in text:
-        if all(text.count(old) == 1 for old, _ in GALLERY_EDITS):
-            for old, new in GALLERY_EDITS:
-                text = text.replace(old, new, 1)
-            desktop.write_text(text)
-            changed = True
-        else:
+    new_text = text
+    for old, new in GALLERY_EDITS:
+        if new in new_text:
+            continue
+        if new_text.count(old) != 1:
             log("widget gallery: Plasma's Desktop.qml changed upstream; KDE's widget panel stays")
+            new_text = text
+            break
+        new_text = new_text.replace(old, new, 1)
+    if new_text != text:
+        desktop.write_text(new_text)
+        changed = True
     if changed:
         log("Edit Widgets… opens the Mac widget gallery")
 
