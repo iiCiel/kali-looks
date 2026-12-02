@@ -1316,6 +1316,23 @@ def keep_compositing(tree):
         log("glass stays on while games run")
 
 
+def mac_cursor(tree):
+    """The Mac pointer is kept in this look's kcminputrc. With no cursorTheme there,
+    Plasma falls back to the system default (Windows 7's Aero arrow), so every login
+    makes sure one is set. A pointer you picked yourself in Settings is left alone."""
+    path = Path(tree) / "kcminputrc"
+    cfg = KConfig(path) if path.exists() else None
+    if cfg is None:
+        path.write_text("")
+        cfg = KConfig(path)
+    if cfg.get(["Mouse"], "cursorTheme"):
+        return
+    cfg.set(["Mouse"], "cursorTheme", "MacTahoeLiquidKde")
+    cfg.set(["Mouse"], "cursorSize", "24")
+    if cfg.save():
+        log("Mac pointer set (it was missing)")
+
+
 def cursor_for_chromium():
     """Chrome, the Claude app, Discord and other Chromium/Electron apps look for cursor
     themes in ~/.icons and /usr/share/icons only, not in ~/.local/share/icons where the
@@ -1364,6 +1381,7 @@ def main():
     glass(tree)
     no_windows_effects(tree)
     keep_compositing(tree)
+    mac_cursor(tree)
     cursor_for_chromium()
     no_bell()
     wallpaper_defaults()
