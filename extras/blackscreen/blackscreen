@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""blackscreen: cover every screen in pure black (OLED safe) until you click or press a key.
+
+Black pixels on an OLED are switched off, so nothing burns in while a long job
+(an internship run, a download) keeps going underneath. While it is up the laptop
+won't lock or go to sleep on its own, so the job isn't cut off.
+
+  blackscreen          cover the screens (does nothing if they're already covered)
+  blackscreen off      uncover them
+  blackscreen toggle   cover them, or uncover them if they're covered
+  blackscreen status   prints "blackscreen is running" or "blackscreen is off"
+
+Moving the mouse does not wake it (so a bumped desk keeps it black);
+a click, a tap, or any key does.
+"""
+import fcntl
+import os
+import re
+import signal
+import subprocess
+import sys
+
+RUN = "/run/user/%d" % os.getuid()
+if not os.path.isdir(RUN):
+    RUN = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+LOCK = os.path.join(RUN, "blackscreen-%d.lock" % os.getuid())
+INHIBITED = "BLACKSCREEN_INHIBITED"
+
+
+def running_pid():
+    """PID of the blackscreen holding the lock, or None."""
+    try:
+        fd = os.open(LOCK, os.O_RDONLY)
+    except FileNotFoundError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return None  # nobody holds it
+    except BlockingIOError:
+        try:
+            return int(os.read(fd, 32).decode().strip() or 0) or None
+        except ValueError:
+            return None
+    finally:
+        os.close(fd)
+
+
+def monitors():
+    """(x, y, w, h) of every monitor, from xrandr."""
+    out = []
+    try:
+        text = subprocess.run(["xrandr", "--listmonitors"], capture_output=True,
+                              text=True, timeout=5).stdout
+        for m in re.finditer(r"(\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+)", text):
+            w, h, x, y = map(int, m.groups())
+            out.append((x, y, w, h))
+    except Exception:
+        pass
+    return out
+
+
+def cover():
+    import tkinter as tk
+
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0  # already black
+    os.ftruncate(fd, 0)
+    os.write(fd, str(os.getpid()).encode())
+
+    root = tk.Tk(className="blackscreen")
+    root.withdraw()
+    mons = monitors() or [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
+    wins = []
+    done = []
+
+    def quit_(*_):
+        if not done:
+            done.append(1)
+            root.after(0, root.destroy)
+
+    for i, (x, y, w, h) in enumerate(mons):
+        t = tk.Toplevel(root, bg="black", cursor="none", highlightthickness=0, bd=0)
+        t.title("Black Screen")
+        t.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        t.attributes("-topmost", True)
+        t.attributes("-fullscreen", True)
+        c = tk.Canvas(t, bg="black", highlightthickness=0, bd=0, cursor="none")
+        c.pack(fill="both", expand=True)
+        if i == 0:
+            # A quiet hint that fades out after a few seconds, leaving pure black.
+            hint = c.create_text(w // 2, h // 2, text="Click or press any key to wake the screen",
+                                 fill="#5a5a5a", font=("Inter", 15))
+            for n, col in enumerate(["#4a4a4a", "#3a3a3a", "#2a2a2a", "#1a1a1a", "#0c0c0c"]):
+                c.after(3000 + n * 120, lambda col=col: c.itemconfigure(hint, fill=col))
+            c.after(3000 + 5 * 120, lambda: c.delete(hint))
+        for widget in (t, c):
+            widget.bind("<ButtonPress>", quit_)
+            widget.bind("<KeyPress>", quit_)
+        wins.append(t)
+
+    def keep_on_top():
+        # If a new window pops up over the black, put the black back on top.
+        for t in wins:
+            try:
+                t.attributes("-topmost", True)
+                t.lift()
+            except tk.TclError:
+                return
+        root.after(2000, keep_on_top)
+
+    def grab_focus():
+        try:
+            wins[0].focus_force()
+        except tk.TclError:
+            pass
+
+    def tick():  # lets Python handle SIGTERM while Tk waits
+        root.after(250, tick)
+
+    signal.signal(signal.SIGTERM, lambda *_: quit_())
+    signal.signal(signal.SIGINT, lambda *_: quit_())
+    root.after(300, grab_focus)
+    root.after(2000, keep_on_top)
+    tick()
+    root.mainloop()
+    return 0
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else "on"
+    if arg == "status":
+        print("blackscreen is running" if running_pid() else "blackscreen is off")
+        return 0
+    if arg in ("off", "stop", "toggle"):
+        pid = running_pid()
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+            return 0
+        if arg != "toggle":
+            return 0
+        arg = "on"
+    if arg in ("on", "start"):
+        if running_pid():
+            return 0
+        # Keep the laptop from locking or sleeping while the screen is black.
+        if not os.environ.get(INHIBITED):
+            env = dict(os.environ, **{INHIBITED: "1"})
+            me = [sys.executable, os.path.abspath(__file__), "on"]
+            # logind inhibitor: PowerDevil honours it (no idle sleep, no auto-lock).
+            tool = ["systemd-inhibit", "--what=idle:sleep", "--who=Black Screen",
+                    "--why=Screen is blacked out while a job runs", "--mode=block"]
+            try:
+                os.execvpe(tool[0], tool + me, env)
+            except FileNotFoundError:
+                pass
+        return cover()
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

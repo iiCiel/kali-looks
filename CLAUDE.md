@@ -28,13 +28,15 @@ for the password themselves (pkexec / sudo popups) when they need root.
 4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):
    `extras/desktop2/install.sh`. Test: Control Center → Desktop 2 opens a copy on Ctrl+Alt+F8;
    clicking the button again closes it and deletes its changes.
+   **Blackout** (also after `looks setup macos`): `extras/blackscreen/install.sh`. Test: Control Center →
+   Blackout turns every screen pure black; moving the mouse keeps it black, a click or key brings it back.
 5. **ctfmac:** needs Docker (`sudo apt install docker.io && sudo usermod -aG docker $USER`, then log
    out and in) and the Claude app (`claude-desktop` from Anthropic's apt repo). Then
    `extras/ctfmac/install.sh` (builds the image, ~10 min, ~13 GB). Test: `ctfmac`, open https://localhost:6901.
 
 Details and troubleshooting: [README.md](README.md), [extras/touchpad](extras/touchpad/README.md),
 [extras/fingerprint](extras/fingerprint/README.md), [extras/tablet](extras/tablet/README.md),
-[extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md),
+[extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md), [extras/blackscreen](extras/blackscreen/README.md),
 [extras/ctfmac](extras/ctfmac/README.md).
 
 **Keeping this repo complete:** any change made to the desktop setup on a laptop goes into this

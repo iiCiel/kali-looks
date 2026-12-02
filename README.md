@@ -109,7 +109,7 @@ AeroThemePlasma is a deep modification of Plasma, not a theme:
 
 ## Extras: throwaway desktops
 
-Optional, in [extras](extras): **Desktop 2**, a copy of your own desktop on a second screen that's erased when you close it (a Control Center button opens and closes it), and **ctfmac**, a throwaway Kali desktop in Docker with the macOS look for CTFs and untrusted files. `extras/desktop2/install.sh` and `extras/ctfmac/install.sh` set them up.
+Optional, in [extras](extras): **Desktop 2**, a copy of your own desktop on a second screen that's erased when you close it (a Control Center button opens and closes it), **Blackout**, a Control Center button that turns every screen pure black for OLED panels left on overnight, and **ctfmac**, a throwaway Kali desktop in Docker with the macOS look for CTFs and untrusted files. `extras/desktop2/install.sh` and `extras/ctfmac/install.sh` set them up.
 
 ## Credits and licences
 
