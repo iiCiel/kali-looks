@@ -38,6 +38,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-dock-hover.py" "$MAC_SRC" || warn "Couldn't patch the Dock hover"
   # the Dock keeps floating above the edge next to maximized windows (its dots show)
   python3 "$LOOK_DIR/patch-dock-float.py" "$MAC_SRC" || warn "Couldn't patch the Dock's float"
+  # maximized windows on a second screen ignore a closed Dock window left behind there
+  python3 "$LOOK_DIR/patch-dock-ghost.py" "$MAC_SRC" || warn "Couldn't patch the Dock's ghost windows"
   # Running apps keep a Dock icon, a dot and Quit, windows or not (looks dock-apps)
   python3 "$LOOK_DIR/patch-dock-running.py" "$MAC_SRC" || warn "Couldn't patch the Dock's running apps"
   # Dock magnification as on a Mac: icons near the pointer grow from the Dock's floor
