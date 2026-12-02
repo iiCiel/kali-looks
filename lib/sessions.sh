@@ -396,6 +396,25 @@ restore_session_env() {
   fi
 }
 
+# session-start runs as a systemd unit, so it only has DISPLAY if systemd's environment
+# still does. When Remote Desktop's Xfce ran first at boot, its cleanup took DISPLAY out
+# before you logged in, and session-start (the thing that puts it back) died on it: no
+# KScreen ("no KScreen backend found", external monitors off) and no screenshots.
+# Take the display from this login's own Plasma processes instead.
+find_session_display() {
+  [[ -n ${DISPLAY:-} ]] && return 0
+  local p kv
+  for p in $(pgrep -u "$UID" -x startplasma-x11; pgrep -u "$UID" -x plasmashell; pgrep -u "$UID" -x kwin_x11); do
+    kv=$(tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -m1 '^DISPLAY=:') || continue
+    export "$kv"
+    kv=$(tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -m1 '^XAUTHORITY=') && export "$kv"
+    break
+  done
+  [[ -n ${DISPLAY:-} ]] || return 0
+  export XAUTHORITY="${XAUTHORITY:-$HOME/.Xauthority}"
+  echo "$(date '+%F %T') session-start: DISPLAY was missing, took $DISPLAY from this login" >>"$SESSION_LOG"
+}
+
 # looks keep-display: for the whole session. A Remote Desktop session closing later runs
 # Chrome Remote Desktop's own cleanup (chrome-remote-desktop-environment.service --stop),
 # which takes DISPLAY out of the shared systemd environment. Every app started on demand
@@ -455,6 +474,7 @@ claim_appmenu() { # in a running Plasma session: KDE's registrar holds the name,
   echo "$(date '+%F %T') session-start: global menu registrar back to KDE (vala-panel's had it)" >>"$SESSION_LOG"
 }
 start_keep_display() {
+  [[ -n ${DISPLAY:-} ]] || return 0
   systemctl --user stop kali-looks-keep-display.service 2>/dev/null || true
   systemd-run --user --quiet --collect --unit=kali-looks-keep-display \
     -p PartOf=graphical-session.target -p Description="kali-looks: keep DISPLAY for apps started on demand" \
@@ -667,6 +687,7 @@ EOF
 # Runs inside a Plasma look once it's up: portal on Plasma's settings, and screens
 # that never got a wallpaper get the look's (or, for a look without one, screen 1's).
 cmd_session_start() {
+  find_session_display
   restore_session_env
   local look; look=$(current_look)
   [[ -x $HERE/looks/$look/after-start ]] && "$HERE/looks/$look/after-start" >>"$SESSION_LOG" 2>&1
