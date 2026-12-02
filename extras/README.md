@@ -7,6 +7,7 @@ Optional tools that go with kali-looks.
 | [startup](startup) | Startup Apps & Services: every app that starts at login and every service that starts at boot, each with a switch (like Windows' Settings > Startup apps and Services). In System Settings, the app menu and Xfce's Settings Manager. | Seeing what starts and turning it off. |
 | [touchpad](touchpad) | Tap to click, two-finger pinch to magnify the screen, and real touch on the touch screen (swipe to scroll, pinch to zoom), in every look. | Laptops. |
 | [tablet](tablet) | Tablet mode for 2-in-1 laptops: the screen turns with the laptop, keyboard off and on-screen keyboard when folded, pen and touch kept on the laptop's screen; Rnote, Xournal++ and Krita for the pen. | Convertibles with a pen. |
+| [amdgpu](amdgpu) | Stops the freeze when an external monitor is unplugged on AMD Ryzen AI laptops (driver hang in the display firmware), by turning off the panel's self-refresh. Takes effect after a reboot. | AMD laptops you plug into a monitor. |
 | [audio](audio) | A Bluetooth headset becomes the sound output as soon as it connects, and the volume keys go all the way up on it, with a boost up to 150%. | Bluetooth headsets and speakers. |
 | [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Packet Tracer's own file icons, double-click opens them. | After installing Packet Tracer. |
 | [fingerprint](fingerprint) | Log in by touching the fingerprint reader (login screen and KDE lock screen). | Laptops with a supported reader. |
@@ -20,6 +21,7 @@ cd kali-looks
 extras/startup/install.sh
 extras/touchpad/install.sh
 extras/tablet/install.sh
+extras/amdgpu/install.sh      # AMD laptops only; reboot after
 extras/audio/install.sh
 extras/packettracer/install.sh   # after installing Packet Tracer
 extras/fingerprint/install.sh   # saves a finger: touch the reader when it asks
