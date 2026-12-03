@@ -9,6 +9,7 @@ Optional tools that go with kali-looks.
 | [tablet](tablet) | Tablet mode for 2-in-1 laptops: the screen turns with the laptop, keyboard off and on-screen keyboard when folded, pen and touch kept on the laptop's screen; Rnote, Xournal++ and Krita for the pen. | Convertibles with a pen. |
 | [amdgpu](amdgpu) | Stops the freeze when an external monitor is unplugged on AMD Ryzen AI laptops (driver hang in the display firmware), by turning off the panel's self-refresh. Takes effect after a reboot. | AMD laptops you plug into a monitor. |
 | [audio](audio) | A Bluetooth headset becomes the sound output as soon as it connects, and the volume keys go all the way up on it, with a boost up to 150%. | Bluetooth headsets and speakers. |
+| [linoffice](linoffice) | Microsoft Office from LinOffice on every screen: Word or Excel dragged to another monitor stays there instead of jumping back (FreeRDP `/multimon`). `--one-screen` keeps Office on the primary screen if that turns windows black. | Office with more than one monitor. |
 | [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Packet Tracer's own file icons, double-click opens them. | After installing Packet Tracer. |
 | [fingerprint](fingerprint) | Log in by touching the fingerprint reader (login screen and KDE lock screen). | Laptops with a supported reader. |
 | [desktop2](desktop2) | An exact copy of your own desktop on a second screen (Ctrl+Alt+F8), opened and closed from the macOS Tahoe Control Center. Erased when you close it. | Trying settings, installs, labs. Not for untrusted files: it has your real logins and is online. |
@@ -23,6 +24,7 @@ extras/touchpad/install.sh
 extras/tablet/install.sh
 extras/amdgpu/install.sh      # AMD laptops only; reboot after
 extras/audio/install.sh
+extras/linoffice/install.sh   # after installing LinOffice; --one-screen if Office goes black
 extras/packettracer/install.sh   # after installing Packet Tracer
 extras/fingerprint/install.sh   # saves a finger: touch the reader when it asks
 extras/desktop2/install.sh    # after `looks setup macos` if you want the Control Center button
