@@ -28,6 +28,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
    doesn't freeze the laptop.
    If LinOffice is installed: `extras/linoffice/install.sh` (Test: open a .docx, drag Word to
    another screen and let go; it stays there. Black Office windows → `extras/linoffice/install.sh --one-screen`).
+   If the ChatGPT desktop app is installed (`/opt/codex-desktop`): `extras/chatgpt-tray/install.sh`,
+   then quit and reopen ChatGPT (Test: its menu bar icon is the white ChatGPT logo, not a white square).
    If Cisco Packet Tracer is installed: `extras/packettracer/install.sh` (Test: a .pkt file shows
    Packet Tracer's own icon (envelope and magnifier) and opens in it).
 4. **Desktop 2** (after `looks setup macos`, so its Control Center button gets added):

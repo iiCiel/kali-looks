@@ -14,6 +14,7 @@ Optional tools that go with kali-looks.
 | [fingerprint](fingerprint) | Log in by touching the fingerprint reader (login screen and KDE lock screen). | Laptops with a supported reader. |
 | [desktop2](desktop2) | An exact copy of your own desktop on a second screen (Ctrl+Alt+F8), opened and closed from the macOS Tahoe Control Center. Erased when you close it. | Trying settings, installs, labs. Not for untrusted files: it has your real logins and is online. |
 | [blackscreen](blackscreen) | A **Blackout** button in the macOS Tahoe Control Center: pure black on every screen until a click or key (moving the mouse doesn't wake it); the laptop won't sleep or auto-lock while it's up. | OLED screens left on overnight while a job runs. |
+| [chatgpt-tray](chatgpt-tray) | The ChatGPT app's menu bar icon: its logo in white instead of a blank white square. | After installing the ChatGPT desktop app (codex-desktop-linux). |
 | [crd](crd) | Chrome Remote Desktop that shows your real screen when you're logged in at the laptop (a separate Xfce desktop at the login screen), kept after CRD updates, with the speakers and mic fixed after login. | Reaching the laptop from another computer or your phone. |
 | [ctfmac](ctfmac) | A Kali desktop in Docker, in your browser, with the macOS (Xfce) look, the Claude app and Claude Code. None of your logins are in it. Erased when you close it. | CTFs and anything untrusted. |
 
@@ -29,6 +30,7 @@ extras/packettracer/install.sh   # after installing Packet Tracer
 extras/fingerprint/install.sh   # saves a finger: touch the reader when it asks
 extras/desktop2/install.sh    # after `looks setup macos` if you want the Control Center button
 extras/blackscreen/install.sh  # after `looks setup macos`: Control Center → Blackout
+extras/chatgpt-tray/install.sh  # after installing the ChatGPT app; then quit and reopen it
 extras/crd/install.sh         # then register the laptop: see extras/crd/README.md
 extras/ctfmac/install.sh      # needs Docker and the Claude app installed (its apt key is reused)
 ```

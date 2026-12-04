@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.tahoe.inputmenu",
+    "Name": "Input Menu",
+    "Description": "The menu bar's input menu: shows the keyboard layout in use (EN, AR...) and switches it",
+    "Icon": "input-keyboard",
+    "Category": "System Information",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

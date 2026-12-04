@@ -337,6 +337,7 @@ cmd_session_hook() {
     look_only_autostart "$look" "$target"
     unused_autostart "$target"
     python3 "$HERE/lib/same-keyring.py" "$target" || true
+    keyboard_layouts_at_login "$target" "$look" || echo "warning: couldn't set the keyboard layouts"
     systemctl --user daemon-reload 2>/dev/null || true
     stop_orphan_units
     # this look's own background units (watchers and the like)
@@ -352,6 +353,7 @@ cmd_session_hook() {
       systemctl --user unset-environment QT_QPA_PLATFORMTHEME 2>/dev/null || true
       install_session_start "$target"
       session_field "$look" 1 >/dev/null && empty_session_at_login "$target"
+      no_browser_nag_at_login "$target"
       fill_wallpapers "$look" "$target"
       ensure_current_activity "$target"
       # closing, force quit, screenshots and the task manager, where KDE left them off
@@ -369,6 +371,54 @@ empty_session_at_login() {
   command -v kwriteconfig6 >/dev/null || return 0
   kwriteconfig6 --file "$1/ksmserverrc" --group General --key loginMode emptySession \
     || echo "warning: couldn't turn off session restore"
+}
+
+# No "Get Plasma Browser Integration" nag in the menu bar / tray (a globe with dots that
+# KDE shows while Firefox or Chrome runs without its browser extension).
+no_browser_nag_at_login() {
+  command -v kwriteconfig6 >/dev/null || return 0
+  kwriteconfig6 --file "$1/kded6rc" --group Module-browserintegrationreminder --key autoload false \
+    || echo "warning: couldn't turn off the browser integration reminder"
+}
+
+# English and Arabic keyboards in every look, Alt+Shift to switch (as on Windows). Only
+# written where a look has no layouts yet, so ones you pick in its settings stay yours.
+KEYBOARD_LAYOUTS=${KEYBOARD_LAYOUTS:-us,ara}
+KEYBOARD_SWITCH=${KEYBOARD_SWITCH:-grp:alt_shift_toggle}
+keyboard_layouts_at_login() {
+  local cfg=$1 look=$2 x variants
+  variants=$(sed 's/[^,]//g' <<<"$KEYBOARD_LAYOUTS")
+  if [[ $look == base ]]; then
+    x="$cfg/xfce4/xfconf/xfce-perchannel-xml/keyboard-layout.xml"
+    grep -q 'name="XkbLayout"' "$x" 2>/dev/null && return 0
+    # xfconfd keeps channels in memory: only write while no Xfce is running
+    pgrep -u "$(id -u)" -x xfconfd >/dev/null && return 0
+    mkdir -p "${x%/*}"
+    cat >"$x" <<EOF
+<?xml version="1.1" encoding="UTF-8"?>
+
+<channel name="keyboard-layout" version="1.0">
+  <property name="Default" type="empty">
+    <property name="XkbDisable" type="bool" value="false"/>
+    <property name="XkbLayout" type="string" value="$KEYBOARD_LAYOUTS"/>
+    <property name="XkbVariant" type="string" value="$variants"/>
+    <property name="XkbOptions" type="empty">
+      <property name="Group" type="string" value="$KEYBOARD_SWITCH"/>
+    </property>
+  </property>
+</channel>
+EOF
+    return 0
+  fi
+  command -v kwriteconfig6 >/dev/null || return 0
+  [[ -n $(kreadconfig6 --file "$cfg/kxkbrc" --group Layout --key LayoutList 2>/dev/null) ]] && return 0
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key Use true
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key LayoutList "$KEYBOARD_LAYOUTS"
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key VariantList "$variants"
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key DisplayNames "$variants"
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key ResetOldOptions true
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key Options "$KEYBOARD_SWITCH"
+  kwriteconfig6 --file "$cfg/kxkbrc" --group Layout --key SwitchMode Global
 }
 
 # Chrome Remote Desktop's own desktop puts its audio server, display and agent socket

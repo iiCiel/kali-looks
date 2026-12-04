@@ -114,6 +114,8 @@ TAHOE = "org.kde.mac-tahoe-liquid-kde."
 GLOBALMENU = "org.kde.mac.tahoe.liquid.globalmenu"
 TRAY = "org.kde.plasma.systemtray"
 SPOTLIGHT = "org.kalilooks.tahoe.spotlight"
+# EN / AR, as a Mac's input menu; hidden while there's only one keyboard layout
+INPUT_MENU = "org.kalilooks.tahoe.inputmenu"
 SPACER = "org.kde.plasma.panelspacer"
 CLOCK = "org.kde.plasma.digitalclock"
 # Not in a real Tahoe menu bar: the Acrylic Glass settings button and Bluetooth
@@ -121,7 +123,7 @@ CLOCK = "org.kde.plasma.digitalclock"
 DROP = {TAHOE + "acrylicglass", TAHOE + "bluetooth"}
 # Right side, as on a Mac: app icons, then Battery, Wi-Fi, Spotlight, Control Center
 # (the clock follows). The notification banners' widget has no icon of its own here.
-STATUS_ORDER = [TRAY, TAHOE + "notifications", TAHOE + "battery", TAHOE + "wifi",
+STATUS_ORDER = [TRAY, INPUT_MENU, TAHOE + "notifications", TAHOE + "battery", TAHOE + "wifi",
                 SPOTLIGHT, TAHOE + "controlcenter"]
 
 
@@ -169,13 +171,15 @@ def fix_menu_bar(cfg, cid):
             del applets[a]
             order.remove(a)
             log(f"menu bar {cid}: removed {plugin.rsplit('.', 1)[-1]}")
-    if SPOTLIGHT not in applets.values():
+    for plugin, name in ((SPOTLIGHT, "Spotlight"), (INPUT_MENU, "the input menu")):
+        if plugin in applets.values():
+            continue
         new = cfg.max_id() + 1
         cfg.set(c + ["Applets", str(new)], "immutability", "1")
-        cfg.set(c + ["Applets", str(new)], "plugin", SPOTLIGHT)
-        applets[new] = SPOTLIGHT
+        cfg.set(c + ["Applets", str(new)], "plugin", plugin)
+        applets[new] = plugin
         order.append(new)
-        log(f"menu bar {cid}: added Spotlight")
+        log(f"menu bar {cid}: added {name}")
 
     # status items in macOS order, where the first of them sits now
     status = [a for p in STATUS_ORDER for a, q in applets.items() if q == p]
