@@ -1145,9 +1145,11 @@ def screens_live():
     out = plasma_script(HERE / "screens.js")
     m = re.search(r"added: *(\S*)", out or "")
     r = re.search(r"removed: *(\d+)", out or "")
-    if not m or (not m.group(1) and not (r and int(r.group(1)))):
+    changed = m and (m.group(1) or (r and int(r.group(1))))
+    if changed or "Dock moved" in (out or ""):
+        log(out)
+    if not changed:
         return
-    log(out)
     # How Plasma draws a bar (glass behind each item) is read when Plasma starts: give
     # new bars the main bar's look for the next start. Plasma is never stopped or
     # restarted from here: a restart can't start it again once Remote Desktop has taken

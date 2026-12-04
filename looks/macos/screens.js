@@ -105,5 +105,20 @@
     if (String(ds[d].readConfig("Image") || "") != "") continue;
     ds[d].writeConfig("Image", img); ds[d].reloadConfig(); filled++;
   }
-  print("main: " + main.id + ", wallpapers set: " + filled + ", removed: " + removed + ", added: " + added.join(","));
+  // The Dock stays on the main screen, as on a Mac. Plasma keeps a panel on a screen
+  // *number*, so after a screen is plugged in or Change Screen Priorities is used, the
+  // Dock could end up on whichever screen now has its old number. Screen 0 is the one
+  // first in Change Screen Priorities.
+  var dockMoved = "";
+  for (var i = 0; i < all.length; i++) {
+    var p = all[i];
+    if (p.location != "bottom" || p.screen == 0 || p.screen < 0) continue;
+    var ws = p.widgets(), isDock = false;
+    for (var k = 0; k < ws.length; k++) if (ws[k].type == "org.kde.mac.tahoe.liquid.icontasks") isDock = true;
+    if (!isDock) continue;
+    var from = p.screen;
+    p.screen = 0;
+    dockMoved = "Dock moved from screen " + from + " to the main one; ";
+  }
+  print(dockMoved + "main: " + main.id + ", wallpapers set: " + filled + ", removed: " + removed + ", added: " + added.join(","));
 })();
