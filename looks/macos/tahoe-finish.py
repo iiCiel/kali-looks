@@ -1142,13 +1142,29 @@ def screens_live():
             time.sleep(15 - age)
         else:
             time.sleep(1)
-    out = plasma_script(HERE / "screens.js")
-    m = re.search(r"added: *(\S*)", out or "")
-    r = re.search(r"removed: *(\d+)", out or "")
-    changed = m and (m.group(1) or (r and int(r.group(1))))
-    if changed or "Dock moved" in (out or ""):
-        log(out)
-    if not changed:
+    # A monitor waking up (or a cable) comes and goes several times in a few seconds,
+    # and Plasma moves its panels at each step. Judged once, mid-change, the Dock was
+    # left on the wrong screen and a screen without a menu bar. So check again until the
+    # screens have stayed the same and nothing needed fixing (up to about a minute).
+    def screens_now():
+        return subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True).stdout
+    bars_added = False
+    before = screens_now()
+    for _ in range(15):
+        out = plasma_script(HERE / "screens.js") or ""
+        m = re.search(r"added: *(\S*)", out)
+        r = re.search(r"removed: *(\d+)", out)
+        bars = bool(m and m.group(1)) or bool(r and int(r.group(1)))
+        fixed = bars or "Dock moved" in out
+        bars_added = bars_added or bars
+        if fixed:
+            log(out)
+        time.sleep(4)
+        after = screens_now()
+        if not fixed and after == before and "not ready" not in out:
+            break
+        before = after
+    if not bars_added:
         return
     # How Plasma draws a bar (glass behind each item) is read when Plasma starts: give
     # new bars the main bar's look for the next start. Plasma is never stopped or
