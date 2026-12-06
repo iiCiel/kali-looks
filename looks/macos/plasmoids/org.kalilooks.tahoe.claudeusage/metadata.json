@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.tahoe.claudeusage",
+    "Name": "Claude Usage",
+    "Description": "The menu bar's Claude usage: how much of the 5-hour limit is used and when it resets (hover for the week)",
+    "Icon": "speedometer",
+    "Category": "System Information",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
