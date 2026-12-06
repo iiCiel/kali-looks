@@ -6,13 +6,16 @@
   kali-looks-tablet status
 
 - The pen and the touch screen always point at the laptop's own screen, also with an
-  external monitor plugged in (otherwise they're spread over every screen).
+  external monitor plugged in (otherwise they're spread over every screen). That
+  includes the pen device X adds the first time the pen comes near the screen.
 - Folded back into a tablet or a tent (the hinge's tablet-mode switch): the screen turns
   with the laptop (the accelerometer, through iio-sensor-proxy), the pen and touch turn
   with it, the keyboard and touchpad are switched off, and the on-screen keyboard comes
   up when you tap into a text box. Unfolded: back to normal, keyboard and touchpad on.
 - Without access to the tablet-mode switch, the screen turns whenever the laptop does.
 KWin on X11 does none of this itself (Plasma only rotates screens on Wayland).
+It sleeps until something happens: X tells it when an input device or a monitor comes
+or goes (python3-xlib), the hinge switch and the accelerometer report their own changes.
 Part of kali-looks (extras/tablet).
 """
 import fcntl
@@ -100,6 +103,7 @@ class Tablet:
         self.tablet = None          # None: no switch, rotate whenever the laptop turns
         self.applied = None
         self.layout = None
+        self.devices = None
         self.onboard = None
         self.disabled = []
 
@@ -121,6 +125,7 @@ class Tablet:
             self.applied = want
             log(f"screen {out}: {want}")
         map_inputs(out)
+        self.devices = pen_touch_devices()
         self.layout = run("xrandr", "--current").stdout
 
     def set_tablet(self, on):
@@ -151,8 +156,30 @@ class Tablet:
             run("xinput", "enable", d)
         self.disabled = []
 
+    def devices_changed(self):
+        return pen_touch_devices() != self.devices
+
     def layout_changed(self):
         return run("xrandr", "--current").stdout != self.layout
+
+
+def x_events():
+    """An X connection that becomes readable when an input device or a monitor comes or
+    goes. libinput adds a separate X device for the pen the first time it comes near the
+    screen, after login, and it starts out spread over every screen; this is how it gets
+    pointed at the laptop's screen right away. None without python3-xlib."""
+    try:
+        from Xlib import display
+        from Xlib.ext import randr, xinput
+    except ImportError:
+        log("python3-xlib missing: checking for new devices and monitors every 5 s instead")
+        return None
+    d = display.Display()
+    root = d.screen().root
+    root.xinput_select_events([(xinput.AllDevices, xinput.HierarchyChangedMask)])
+    root.xrandr_select_input(randr.RRScreenChangeNotifyMask)
+    d.flush()
+    return d
 
 
 def main():
@@ -186,6 +213,10 @@ def main():
         else:
             t.restore_inputs()
             sys.exit(0)
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_r, False)
+    os.set_blocking(wake_w, False)
+    signal.set_wakeup_fd(wake_w)
     signal.signal(signal.SIGUSR1, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
@@ -199,18 +230,29 @@ def main():
     sensor = subprocess.Popen(["monitor-sensor", "--accel"], stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, text=True, bufsize=1)
     t.apply(force=True)
-    fds = [sensor.stdout] + ([sw] if sw is not None else [])
+    xd = x_events()
+    fds = [sensor.stdout, wake_r] + ([sw] if sw is not None else []) + ([xd] if xd else [])
     try:
         while True:
             try:
-                ready, _, _ = select.select(fds, [], [], 5)
+                ready, _, _ = select.select(fds, [], [], None if xd else 5)
             except InterruptedError:
                 ready = []
             if wake:
                 wake.clear()
                 t.apply()
             for f in ready:
-                if f is sensor.stdout:
+                if f == wake_r:
+                    try:
+                        os.read(wake_r, 64)
+                    except BlockingIOError:
+                        pass
+                elif f is xd:
+                    time.sleep(0.3)  # a device or monitor change comes as a burst
+                    while xd.pending_events():
+                        xd.next_event()
+                    t.apply()
+                elif f is sensor.stdout:
                     line = sensor.stdout.readline()
                     if not line:
                         log("iio-sensor-proxy went away")
@@ -226,8 +268,8 @@ def main():
                         _s, _us, typ, code, val = struct.unpack("llHHi", data[i:i + 24])
                         if typ == EV_SW and code == SW_TABLET_MODE:
                             t.set_tablet(bool(val))
-            if not ready and t.layout_changed():
-                t.apply(force=False)  # a monitor came or went: point pen and touch again
+            if not ready and not xd and (t.devices_changed() or t.layout_changed()):
+                t.apply()  # no python3-xlib: a new device or monitor, found by checking
     finally:
         t.restore_inputs()
 

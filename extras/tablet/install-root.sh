@@ -4,10 +4,11 @@ set -e
 S=$(dirname "$(readlink -f "$0")")
 export DEBIAN_FRONTEND=noninteractive
 # iio-sensor-proxy: the accelerometer; onboard: the on-screen keyboard; xinput/xrandr:
-# turning the screen and pointing the pen; Xournal++ (handwritten notes, PDF markup) and
+# turning the screen and pointing the pen; python3-xlib: hearing about new devices and
+# monitors without polling; Xournal++ (handwritten notes, PDF markup) and
 # Krita (drawing) both read the pen's pressure and tilt
 apt-get install -y --no-install-recommends iio-sensor-proxy onboard xinput x11-xserver-utils \
-  xournalpp krita >/dev/null
+  python3-xlib xournalpp krita >/dev/null
 install -o root -g root -m 644 "$S/70-kali-looks-tablet-switch.rules" /etc/udev/rules.d/70-kali-looks-tablet-switch.rules
 udevadm control --reload
 udevadm trigger --subsystem-match=input --action=change
