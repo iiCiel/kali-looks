@@ -39,6 +39,9 @@ MY_APPS = [
     "org.kde.kcalc.desktop", "org.kde.ark.desktop", "kdesystemsettings.desktop",
     "org.kde.plasma-systemmonitor.desktop", "org.kde.partitionmanager.desktop",
     "org.gnome.baobab.desktop", "qdirstat.desktop",
+    # pen apps from extras/tablet (installed before the My Apps baseline was taken)
+    "com.github.flxzt.rnote.desktop", "com.github.xournalpp.xournalpp.desktop",
+    "org.kde.krita.desktop",
 ]
 
 KALI_MENU = Path("/etc/xdg/menus/applications-merged/kali-applications.menu")
