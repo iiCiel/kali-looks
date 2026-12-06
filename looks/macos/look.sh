@@ -47,6 +47,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
   # Control Center opens on press, and has Night Shift under Display, as on a Mac
   python3 "$LOOK_DIR/patch-controlcenter.py" "$MAC_SRC" || warn "Couldn't patch the Control Center"
+  # battery percentage ("87%") next to the battery icon in the menu bar, as on a Mac
+  python3 "$LOOK_DIR/patch-battery-percent.py" "$MAC_SRC" || warn "Couldn't add the battery percentage"
   # right-click or press and hold a Control Center control to open its settings
   python3 "$LOOK_DIR/patch-controlcenter-settings.py" "$MAC_SRC" || warn "Couldn't add settings to the Control Center"
   # its "… Settings" links, Screen Sharing and Screenshot start detached (they died with the popup)
