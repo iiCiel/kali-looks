@@ -1170,51 +1170,186 @@ def plasma_script(path):
     return out
 
 
-def screens_live():
-    """The menu bar on every screen (screens.js), at login and whenever screens are
-    plugged in or rearranged while the session runs."""
+def plasma_age():
+    """Seconds since Plasma started (None while it isn't running)."""
+    out = subprocess.run(["ps", "-o", "etimes=", "-C", "plasmashell"], capture_output=True, text=True).stdout.split()
+    return min(int(a) for a in out) if out else None
+
+
+def wait_for_plasma(settle=15, limit=60):
+    """Until Plasma has run <settle> s: it puts its panels on their screens in its first
+    seconds, and judging before that a screen can look bare."""
     import time
-    # Plasma puts its panels on their screens in the first seconds after it starts:
-    # judging before that, a screen can look bare and get a second menu bar.
-    for _ in range(60):
-        age = subprocess.run(["ps", "-o", "etimes=", "-C", "plasmashell"], capture_output=True, text=True).stdout.split()
-        if age:
-            age = min(int(a) for a in age)
-            if age >= 15:
-                break
-            time.sleep(15 - age)
-        else:
-            time.sleep(1)
+    for _ in range(limit):
+        age = plasma_age()
+        if age is not None and age >= settle:
+            return True
+        time.sleep(max(1, settle - age) if age is not None else 1)
+    return False
+
+
+def monitors():
+    """[(name, x, y, w, h, primary)] from xrandr."""
+    out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True).stdout
+    mons = []
+    for m in re.finditer(r"^\s*\d+: \+(\*?)(\S+) (\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+)", out, re.M):
+        star, name, w, h, x, y = m.groups()
+        mons.append((name, int(x), int(y), int(w), int(h), star == "*"))
+    return mons
+
+
+def plasma_views_wrong():
+    """What's out of place in how Plasma shows itself, [] when all is well. Each screen
+    should have its desktop exactly on it and a menu bar along its top, and the Dock
+    should be on the main screen. Judged from the windows Plasma has on the screen, not
+    from its settings: after monitors come and go quickly, Plasma's settings can be
+    right while it still draws a desktop half off its screen or a menu bar nowhere."""
+    try:
+        from Xlib import Xatom, display
+    except ImportError:
+        return []
+    mons = monitors()
+    pids = {int(x) for x in subprocess.run(["pgrep", "-x", "plasmashell"], capture_output=True,
+                                            text=True).stdout.split()}
+    if not mons or not pids:
+        return []
+    try:
+        d = display.Display()
+        root = d.screen().root
+        a = d.intern_atom
+        dock_t, desk_t = a("_NET_WM_WINDOW_TYPE_DOCK"), a("_NET_WM_WINDOW_TYPE_DESKTOP")
+        clients = root.get_full_property(a("_NET_CLIENT_LIST"), Xatom.WINDOW)
+        desks, docks = [], []
+        for wid in (clients.value if clients else []):
+            w = d.create_resource_object("window", wid)
+            pid = w.get_full_property(a("_NET_WM_PID"), Xatom.CARDINAL)
+            if not pid or pid.value[0] not in pids:
+                continue
+            t = w.get_full_property(a("_NET_WM_WINDOW_TYPE"), Xatom.ATOM)
+            t = set(t.value) if t else set()
+            g, at = w.get_geometry(), w.translate_coords(root, 0, 0)
+            rect = (-at.x, -at.y, g.width, g.height)
+            if desk_t in t:
+                desks.append(rect)
+            elif dock_t in t:
+                docks.append(rect)
+        d.close()
+    except Exception:
+        return []
+    wrong = []
+    bars = set()
+    for name, x, y, w, h, _ in mons:
+        if (x, y, w, h) not in desks:
+            wrong.append(f"{name}: desktop out of place")
+        bar = [r for r in docks if r[0] == x and r[1] == y and r[2] == w]
+        bars.update(bar)
+        if not bar:
+            wrong.append(f"{name}: no menu bar")
+    main = next((m for m in mons if m[5]), None)
+    others = [r for r in docks if r not in bars]
+    if main and others:
+        _, x, y, w, h, _ = main
+        if not any(x <= r[0] and r[0] + r[2] <= x + w and y <= r[1] and r[1] + r[3] <= y + h for r in others):
+            wrong.append("Dock not on the main screen")
+    return wrong
+
+
+RESTARTS = HOME / ".local/share/kali-looks/tahoe-plasma-restarts"
+
+
+def restart_plasma():
+    """Plasma started again, through its own service. Never more than twice in 10 minutes
+    (a screen that keeps flickering must not keep the desktop restarting). DISPLAY comes
+    from KWin's own environment first: a restart once couldn't start Plasma again after
+    Remote Desktop had taken DISPLAY out of the session (black screen)."""
+    import time
+    now = time.time()
+    try:
+        recent = [float(t) for t in RESTARTS.read_text().split() if now - float(t) < 600]
+    except (OSError, ValueError):
+        recent = []
+    if len(recent) >= 2:
+        log("Plasma already restarted twice in 10 minutes: left as it is")
+        return False
+    RESTARTS.parent.mkdir(parents=True, exist_ok=True)
+    RESTARTS.write_text(" ".join(map(str, recent + [now])))
+    kwin = subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), "kwin_x11"], capture_output=True, text=True).stdout.split()
+    if kwin:
+        try:
+            env = dict(kv.split("=", 1) for kv in Path(f"/proc/{kwin[0]}/environ").read_text().split("\0") if "=" in kv)
+        except OSError:
+            env = {}
+        pairs = [f"{k}={env[k]}" for k in ("DISPLAY", "XAUTHORITY") if env.get(k)]
+        if pairs:
+            subprocess.run(["systemctl", "--user", "set-environment", *pairs], check=False)
+    subprocess.run(["systemctl", "--user", "restart", "plasma-plasmashell.service"], check=False)
+    for _ in range(20):
+        time.sleep(1)
+        if plasma_age() is not None:
+            return True
+    subprocess.run(["systemctl", "--user", "start", "plasma-plasmashell.service"], check=False)
+    return plasma_age() is not None
+
+
+def screens_live():
+    """The menu bar on every screen (screens.js), at login, whenever screens are plugged
+    in or rearranged, and whenever Plasma starts. Then a check of what's really on the
+    screens: when Plasma still draws itself out of place, it's restarted (the one thing
+    that puts it back) and checked again."""
+    import fcntl
+    import time
+    # one check at a time (a screen change and Plasma starting come together)
+    RESTARTS.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(RESTARTS.parent / ".tahoe-screens.lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    wait_for_plasma()
     # A monitor waking up (or a cable) comes and goes several times in a few seconds,
     # and Plasma moves its panels at each step. Judged once, mid-change, the Dock was
     # left on the wrong screen and a screen without a menu bar. So check again until the
     # screens have stayed the same and nothing needed fixing (up to about a minute).
     def screens_now():
         return subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True).stdout
-    bars_added = False
-    before = screens_now()
-    for _ in range(15):
-        out = plasma_script(HERE / "screens.js") or ""
-        m = re.search(r"added: *(\S*)", out)
-        r = re.search(r"removed: *(\d+)", out)
-        bars = bool(m and m.group(1)) or bool(r and int(r.group(1)))
-        fixed = bars or "Dock moved" in out
-        bars_added = bars_added or bars
-        if fixed:
-            log(out)
-        time.sleep(4)
-        after = screens_now()
-        if not fixed and after == before and "not ready" not in out:
-            break
-        before = after
-    if not bars_added:
-        return
-    # How Plasma draws a bar (glass behind each item) is read when Plasma starts: give
-    # new bars the main bar's look for the next start. Plasma is never stopped or
-    # restarted from here: a restart can't start it again once Remote Desktop has taken
-    # DISPLAY out of the session's environment, and the screen stays black.
-    tree = (HOME / ".config").resolve()
-    menu_bar_views(KConfig(tree / "plasma-org.kde.plasma.desktop-appletsrc"), tree)
+
+    def fix_panels():
+        bars_added = False
+        before = screens_now()
+        for _ in range(15):
+            out = plasma_script(HERE / "screens.js") or ""
+            m = re.search(r"added: *(\S*)", out)
+            r = re.search(r"removed: *(\d+)", out)
+            bars = bool(m and m.group(1)) or bool(r and int(r.group(1)))
+            fixed = bars or "Dock moved" in out
+            bars_added = bars_added or bars
+            if fixed:
+                log(out)
+            time.sleep(4)
+            after = screens_now()
+            if not fixed and after == before and "not ready" not in out:
+                break
+            before = after
+        if bars_added:
+            # How Plasma draws a bar (glass behind each item) is read when it starts:
+            # new bars get the main bar's look from the next start.
+            tree = (HOME / ".config").resolve()
+            menu_bar_views(KConfig(tree / "plasma-org.kde.plasma.desktop-appletsrc"), tree)
+
+    fix_panels()
+    for _ in range(2):
+        # out of place twice, 3 s apart (not a screen caught mid-change)
+        wrong = plasma_views_wrong()
+        if wrong:
+            time.sleep(3)
+            wrong = plasma_views_wrong()
+        if not wrong:
+            return
+        log("Plasma is out of place (" + "; ".join(wrong) + "): restarting it")
+        if not restart_plasma():
+            return
+        wait_for_plasma()
+        fix_panels()
+    wrong = plasma_views_wrong()
+    if wrong:
+        log("still out of place: " + "; ".join(wrong))
 
 
 WALLPAPER_STATE = HOME / ".local/share/kali-looks/tahoe-wallpaper.json"
@@ -1313,6 +1448,18 @@ Type=oneshot
 ExecStartPre=/bin/sleep 3
 ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --screens
 """,
+        # each time Plasma starts (it can start with the Dock on the wrong screen)
+        "kali-looks-tahoe-plasma-start.service": f"""[Unit]
+Description=kali-looks: the Tahoe menu bars and Dock in place whenever Plasma starts
+After=plasma-plasmashell.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --screens
+
+[Install]
+WantedBy=plasma-plasmashell.service
+""",
         "kali-looks-tahoe-dock-shots.service": f"""[Unit]
 Description=kali-looks: recent pictures of windows, for minimized windows in the Dock
 
@@ -1353,6 +1500,11 @@ ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --wallpaper
         link = wants / unit
         if not link.exists():
             link.symlink_to("../" + unit)
+    shell_wants = unit_dir / "plasma-plasmashell.service.wants"
+    shell_wants.mkdir(exist_ok=True)
+    link = shell_wants / "kali-looks-tahoe-plasma-start.service"
+    if not link.exists():
+        link.symlink_to("../kali-looks-tahoe-plasma-start.service")
 
 
 def wallpaper_repaint():
