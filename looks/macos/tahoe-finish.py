@@ -1545,11 +1545,29 @@ def keep_compositing(tree):
         log("glass stays on while games run")
 
 
+def settings_forward():
+    """Control Center settings links bring System Settings forward even when it's already
+    open and minimized (settings-open, patch-controlcenter-forward.py). Also here, so a
+    Tahoe set up before this gets it at the next login."""
+    helper = HOME / ".local/bin/kali-looks-settings"
+    src = HERE / "settings-open"
+    if not helper.exists() or helper.read_bytes() != src.read_bytes():
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, helper)
+        helper.chmod(0o755)
+        log("installed kali-looks-settings")
+    cc = PLASMOIDS / (TAHOE + "controlcenter")
+    if cc.is_dir():
+        for patch in ("patch-controlcenter-forward.py", "patch-controlcenter-wifi-names.py"):
+            subprocess.run([sys.executable, str(HERE / patch), str(cc)], capture_output=True, check=False)
+
+
 def settings_on_screen(tree):
     """System Settings put itself back where it last was. On a screen with a different
     shape (the laptop's, lower than the others) that left half the window off the
     screen. A KWin rule centers it on the screen it opens on (the Control Center's
-    right-click settings, Settings from the menu), whole."""
+    right-click settings, Settings from the menu), whole. Only as it opens: later it can
+    still move (kali-looks-settings brings it to the screen you are using)."""
     path = Path(tree) / "kwinrulesrc"
     if not path.exists():
         path.write_text("")
@@ -1562,7 +1580,7 @@ def settings_on_screen(tree):
     cfg.set(["General"], "count", str(len(rules)))
     for k, v in (("Description", "System Settings opens whole, centered on its screen"),
                  ("wmclass", "systemsettings"), ("wmclassmatch", "1"), ("wmclasscomplete", "false"),
-                 ("types", "1"), ("ignoregeometry", "true"), ("ignoregeometryrule", "2"),
+                 ("types", "1"), ("ignoregeometry", "true"), ("ignoregeometryrule", "3"),
                  ("placement", "5"), ("placementrule", "2")):
         cfg.set([rule], k, v)
     if cfg.save():
@@ -1637,6 +1655,7 @@ def main():
     no_windows_effects(tree)
     keep_compositing(tree)
     settings_on_screen(tree)
+    settings_forward()
     mac_cursor(tree)
     cursor_for_chromium()
     no_bell()

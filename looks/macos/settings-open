@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""kali-looks: open a System Settings page from the Control Center and bring it forward.
+
+  kali-looks-settings kcm_<page>      a System Settings page (kcm_networkmanagement...)
+  kali-looks-settings <command...>    any other app (spectacle --launchonly)
+
+System Settings runs once: asked for a page while it's already open, it switches page in
+the window it has. When that window was minimized or behind others, it stayed there
+(KWin doesn't let an app bring itself forward on its own), so a right-click in the
+Control Center seemed to do nothing. This asks KWin to bring the window forward the way
+the Dock does, minimized or not.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+from Xlib import X, Xatom, display, protocol
+
+
+def settings_windows(d):
+    root = d.screen().root
+    clients = root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), Xatom.WINDOW)
+    out = []
+    for wid in (clients.value if clients else []):
+        w = d.create_resource_object("window", wid)
+        try:
+            cls = w.get_wm_class() or ()
+        except Exception:
+            continue
+        if "systemsettings" in cls:
+            out.append(w)
+    return out
+
+
+def bring_forward(d, w):
+    root = d.screen().root
+    # source 2: a pager/taskbar asking, which KWin always honours (it also unminimizes)
+    ev = protocol.event.ClientMessage(window=w, client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                                      data=(32, [2, X.CurrentTime, 0, 0, 0]))
+    root.send_event(ev, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    d.flush()
+
+
+def monitors():
+    out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True).stdout
+    return [tuple(map(int, m)) for m in re.findall(r"(\d+)/\d+x(\d+)/\d+\+(-?\d+)\+(-?\d+)", out)]
+
+
+def to_my_screen(d, w):
+    """Onto the screen you're using (where the pointer is), centered, as a window you
+    ask for does on a Mac. A maximized one stays maximized there."""
+    root = d.screen().root
+    frame = w
+    while frame.query_tree().parent.id != root.id:
+        frame = frame.query_tree().parent
+    fg, cg = frame.get_geometry(), w.get_geometry()
+    ptr = root.query_pointer()
+    mons = [(x, y, mw, mh) for mw, mh, x, y in monitors()]
+    here = next((m for m in mons if m[0] <= ptr.root_x < m[0] + m[2] and m[1] <= ptr.root_y < m[1] + m[3]), None)
+    cx, cy = fg.x + fg.width // 2, fg.y + fg.height // 2
+    if not here or (here[0] <= cx < here[0] + here[2] and here[1] <= cy < here[1] + here[3]):
+        return
+    a = d.intern_atom
+    state = w.get_full_property(a("_NET_WM_STATE"), Xatom.ATOM)
+    maxed = [a("_NET_WM_STATE_MAXIMIZED_VERT"), a("_NET_WM_STATE_MAXIMIZED_HORZ")]
+    was_max = bool(state) and all(m in state.value for m in maxed)
+
+    def send(atom, data):
+        root.send_event(protocol.event.ClientMessage(window=w, client_type=a(atom), data=(32, data)),
+                        event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+    if was_max:
+        send("_NET_WM_STATE", [0, maxed[0], maxed[1], 2, 0])
+        time.sleep(0.15)
+    deco_w, deco_h = fg.width - cg.width, fg.height - cg.height
+    x, y, mw, mh = here
+    cw = min(cg.width, int(mw * 0.9) - deco_w)
+    ch = min(cg.height, int(mh * 0.9) - deco_h)
+    nx = x + (mw - (cw + deco_w)) // 2
+    ny = y + (mh - (ch + deco_h)) // 2
+    # x, y, width, height; gravity NorthWest (frame's corner); source: a pager
+    send("_NET_MOVERESIZE_WINDOW", [1 | (0xF << 8) | (2 << 12), nx, ny, cw, ch])
+    if was_max:
+        time.sleep(0.15)
+        send("_NET_WM_STATE", [1, maxed[0], maxed[1], 2, 0])
+
+
+def main():
+    args = sys.argv[1:]
+    if not args:
+        sys.exit(__doc__)
+    # on our own: the Control Center ends what it started when its popup closes
+    if os.fork():
+        return
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    if not args[0].startswith("kcm_"):
+        subprocess.Popen(args, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    try:
+        d = display.Display()
+    except Exception:
+        d = None
+    was_open = bool(d and settings_windows(d))
+    subprocess.Popen(["systemsettings", *args], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not d:
+        return
+    # an open window switches page in a moment; a new one takes a few seconds to appear
+    deadline = time.monotonic() + (3 if was_open else 10)
+    time.sleep(0.4)
+    while time.monotonic() < deadline:
+        wins = settings_windows(d)
+        if wins:
+            if not was_open:
+                time.sleep(0.3)
+            for w in wins:
+                try:
+                    to_my_screen(d, w)
+                except Exception:
+                    pass
+                bring_forward(d, w)
+            return
+        time.sleep(0.2)
+
+
+if __name__ == "__main__":
+    main()

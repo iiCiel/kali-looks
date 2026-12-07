@@ -53,6 +53,11 @@ look_setup() {
   python3 "$LOOK_DIR/patch-controlcenter-settings.py" "$MAC_SRC" || warn "Couldn't add settings to the Control Center"
   # its "… Settings" links, Screen Sharing and Screenshot start detached (they died with the popup)
   python3 "$LOOK_DIR/patch-controlcenter-launch.py" "$MAC_SRC" || warn "Couldn't patch the Control Center's links"
+  # ... and bring System Settings forward when it was already open, minimized or behind
+  python3 "$LOOK_DIR/patch-controlcenter-forward.py" "$MAC_SRC" || warn "Couldn't patch the Control Center's settings links"
+  install -Dm755 "$LOOK_DIR/settings-open" "$BIN_DIR/kali-looks-settings"
+  # Wi-Fi lists each network once, by its own name (UA-Secure, not "UA-Secure 1")
+  python3 "$LOOK_DIR/patch-controlcenter-wifi-names.py" "$MAC_SRC" || warn "Couldn't patch the Wi-Fi names"
   # the glass effect stops stalling the screen while popups animate (volume slider, opening)
   python3 "$LOOK_DIR/patch-glass-speed.py" "$MAC_SRC" || warn "Couldn't patch the glass effect's speed"
   # Launchpad tabs: My Apps right after Favorites, Kali's numbered folders under one "Kali Tools" tab
