@@ -11,6 +11,8 @@ ControlTile {
     Layout.fillWidth: false; Layout.preferredWidth: 63; Layout.minimumWidth: 0; Layout.preferredHeight: 63; padding: 0
     contentItem: ControlAction {
         objectName: "nightShiftControl"
+        // right-click or press and hold: System Settings > Night Light
+        settingsPage: "kcm_nightlight"
         text: i18n("Night Shift")
         symbol: Qt.resolvedUrl("symbols/mttkde-control-nightshift.svg")
         compact: true; symbolSize: 26

@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.tahoe.minimized",
+    "Name": "Minimized Windows",
+    "Description": "Minimized windows in the Dock, each as a picture of the window with its app's icon, as on a Mac",
+    "Icon": "window-minimize",
+    "Category": "Windows and Tasks",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

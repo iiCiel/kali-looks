@@ -730,6 +730,8 @@ def dock(tree):
                 cfg.set(c + ["Applets", str(a), "Configuration", "General"], "dockMagnification", str(DOCK_MAGNIFICATION))
                 # pointing at an open app shows its name, not KDE's window preview
                 cfg.set(c + ["Applets", str(a), "Configuration", "General"], "showToolTips", "false")
+                # clicking an app with several windows opens App Expose (pick one), like a Mac
+                cfg.set(c + ["Applets", str(a), "Configuration", "General"], "groupedTaskVisualization", "2")
                 docks.append(cid)
     if cfg.save():
         log("Dock: magnification, names only on hover")
@@ -740,6 +742,41 @@ def dock(tree):
             rc.set(["PlasmaViews", f"Panel {cid}"], "panelVisibility", "0")
         if rc.save():
             log("Dock: windows stop above it")
+
+
+MINIMIZED = "org.kalilooks.tahoe.minimized"
+
+
+def dock_minimized(tree):
+    """Minimized windows in the Dock, as on a Mac (plasmoids/org.kalilooks.tahoe.minimized):
+    the widget sits just before the Trash. Its pictures come from dock-shots (a user
+    service, see screens_watcher)."""
+    path = Path(tree) / "plasma-org.kde.plasma.desktop-appletsrc"
+    if not path.exists():
+        return
+    cfg = KConfig(path)
+    for cid in cfg.children("Containments"):
+        c = ["Containments", str(cid)]
+        if cfg.get(c, "plugin") != "org.kde.panel":
+            continue
+        applets = {a: cfg.get(c + ["Applets", str(a)], "plugin") for a in cfg.children(*c, "Applets")}
+        if ICONTASKS not in applets.values():
+            continue
+        order = [int(a) for a in (cfg.get(c + ["General"], "AppletOrder") or "").split(";") if a.strip().isdigit()]
+        order += [a for a in sorted(applets) if a not in order]
+        mine = [a for a, q in applets.items() if q == MINIMIZED]
+        if mine:
+            new = mine[0]
+        else:
+            new = cfg.max_id() + 1
+            cfg.set(c + ["Applets", str(new)], "immutability", "1")
+            cfg.set(c + ["Applets", str(new)], "plugin", MINIMIZED)
+        order = [a for a in order if a != new]
+        trash = [a for a in order if applets.get(a) == TAHOE + "trashcan"]
+        order.insert(order.index(trash[0]) if trash else len(order), new)
+        cfg.set(c + ["General"], "AppletOrder", ";".join(map(str, order)))
+    if cfg.save():
+        log("Dock: minimized windows before the Trash")
 
 
 DOCK_QML = {
@@ -1276,6 +1313,17 @@ Type=oneshot
 ExecStartPre=/bin/sleep 3
 ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --screens
 """,
+        "kali-looks-tahoe-dock-shots.service": f"""[Unit]
+Description=kali-looks: recent pictures of windows, for minimized windows in the Dock
+
+[Service]
+ExecStart=/usr/bin/python3 {HERE / 'dock-shots'}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+""",
         "kali-looks-tahoe-wallpaper.path": """[Unit]
 Description=kali-looks: a wallpaper picked on one screen goes on every screen
 
@@ -1300,7 +1348,8 @@ ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --wallpaper
         if not f.exists() or f.read_text() != text:
             f.write_text(text)
             log(f"wrote {name}")
-    for unit in ("kali-looks-tahoe-screens.path", "kali-looks-tahoe-wallpaper.path"):
+    for unit in ("kali-looks-tahoe-screens.path", "kali-looks-tahoe-wallpaper.path",
+                 "kali-looks-tahoe-dock-shots.service"):
         link = wants / unit
         if not link.exists():
             link.symlink_to("../" + unit)
@@ -1342,6 +1391,30 @@ def keep_compositing(tree):
     cfg.set(["Compositing"], "WindowsBlockCompositing", "false")
     if cfg.save():
         log("glass stays on while games run")
+
+
+def settings_on_screen(tree):
+    """System Settings put itself back where it last was. On a screen with a different
+    shape (the laptop's, lower than the others) that left half the window off the
+    screen. A KWin rule centers it on the screen it opens on (the Control Center's
+    right-click settings, Settings from the menu), whole."""
+    path = Path(tree) / "kwinrulesrc"
+    if not path.exists():
+        path.write_text("")
+    cfg = KConfig(path)
+    rule = "kali-looks-settings-centered"
+    rules = [r for r in (cfg.get(["General"], "rules") or "").split(",") if r]
+    if rule not in rules:
+        rules.append(rule)
+    cfg.set(["General"], "rules", ",".join(rules))
+    cfg.set(["General"], "count", str(len(rules)))
+    for k, v in (("Description", "System Settings opens whole, centered on its screen"),
+                 ("wmclass", "systemsettings"), ("wmclassmatch", "1"), ("wmclasscomplete", "false"),
+                 ("types", "1"), ("ignoregeometry", "true"), ("ignoregeometryrule", "2"),
+                 ("placement", "5"), ("placementrule", "2")):
+        cfg.set([rule], k, v)
+    if cfg.save():
+        log("System Settings opens whole on its screen")
 
 
 def mac_cursor(tree):
@@ -1391,6 +1464,8 @@ def main():
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
         subprocess.run(["systemctl", "--user", "start", "kali-looks-tahoe-screens.path",
                         "kali-looks-tahoe-wallpaper.path"], check=False)
+        # after the session's DISPLAY is known: restart picks it up
+        subprocess.run(["systemctl", "--user", "restart", "kali-looks-tahoe-dock-shots.service"], check=False)
         screens_live()
         wallpaper_sync()
         place_widgets()
@@ -1409,6 +1484,7 @@ def main():
     glass(tree)
     no_windows_effects(tree)
     keep_compositing(tree)
+    settings_on_screen(tree)
     mac_cursor(tree)
     cursor_for_chromium()
     no_bell()
@@ -1416,6 +1492,7 @@ def main():
     menu_bar(tree)
     desktop_menu(tree)
     dock(tree)
+    dock_minimized(tree)
     dock_hover()
     dock_labels()
     recent_menu()

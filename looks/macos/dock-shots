@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""kali-looks: recent pictures of windows, for the Dock's Minimized Windows (macOS Tahoe).
+
+On X11 KWin takes a window off the screen when it's minimized, and its picture goes with
+it. So this keeps a recent picture of each window instead: the window you're using every
+1.5 s, and a window as you leave it. The Dock shows the last one when the window is
+minimized. The window's contents come from the window itself (right even when something
+covers it); the title bar KWin draws comes from the screen.
+
+Pictures: ~/.cache/kali-looks/minimized/<window id>.png, removed when the window closes.
+Runs as the kali-looks-tahoe-dock-shots user service in the Tahoe session.
+"""
+import os
+import select
+import sys
+import time
+from pathlib import Path
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from PyQt6.QtCore import QRect, Qt  # noqa: E402
+from PyQt6.QtGui import QGuiApplication, QImage, QPainter  # noqa: E402
+from Xlib import X, Xatom, display, error  # noqa: E402
+
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "kali-looks/minimized"
+SIZE = 320          # longest side of a picture, in pixels
+EVERY = 1.5         # seconds between pictures of the window you're using
+
+
+class Shots:
+    def __init__(self):
+        self.d = display.Display()
+        self.root = self.d.screen().root
+        a = self.d.intern_atom
+        self.ACTIVE = a("_NET_ACTIVE_WINDOW")
+        self.CLIENTS = a("_NET_CLIENT_LIST")
+        self.TYPE = a("_NET_WM_WINDOW_TYPE")
+        self.OK_TYPES = {a("_NET_WM_WINDOW_TYPE_NORMAL"), a("_NET_WM_WINDOW_TYPE_DIALOG")}
+        self.root.change_attributes(event_mask=X.PropertyChangeMask)
+        self.active = self.get_active()
+        CACHE.mkdir(parents=True, exist_ok=True)
+        self.clean()
+
+    def get_active(self):
+        p = self.root.get_full_property(self.ACTIVE, Xatom.WINDOW)
+        return p.value[0] if p and len(p.value) else 0
+
+    def clean(self):
+        p = self.root.get_full_property(self.CLIENTS, Xatom.WINDOW)
+        alive = {str(w) for w in (p.value if p else [])}
+        for f in CACHE.glob("*.png"):
+            if f.stem not in alive:
+                f.unlink(missing_ok=True)
+
+    def frame_of(self, w):
+        while True:
+            parent = w.query_tree().parent
+            if parent.id == self.root.id:
+                return w
+            w = parent
+
+    @staticmethod
+    def qimage(img, w, h, depth):
+        fmt = QImage.Format.Format_ARGB32_Premultiplied if depth == 32 else QImage.Format.Format_RGB32
+        return QImage(img.data, w, h, w * 4, fmt).copy()
+
+    def shot(self, wid):
+        if not wid:
+            return
+        try:
+            w = self.d.create_resource_object("window", wid)
+            t = w.get_full_property(self.TYPE, Xatom.ATOM)
+            if t and t.value and not (set(t.value) & self.OK_TYPES):
+                return
+            frame = self.frame_of(w)
+            if frame.get_attributes().map_state != X.IsViewable:
+                return
+            fg = frame.get_geometry()
+            cg = w.get_geometry()
+            if cg.width < 40 or cg.height < 40:
+                return
+            # where the window's contents sit inside its frame (below the title bar)
+            pos = w.translate_coords(frame, 0, 0)
+            cx, cy = -pos.x, -pos.y
+            content = self.qimage(w.get_image(0, 0, cg.width, cg.height, X.ZPixmap, 0xffffffff),
+                                  cg.width, cg.height, cg.depth)
+            if (fg.width, fg.height) == (cg.width, cg.height):
+                pic = content
+            else:
+                # the frame as on screen (title bar included), clipped to the screen
+                rw, rh = self.d.screen().width_in_pixels, self.d.screen().height_in_pixels
+                x0, y0 = max(0, fg.x), max(0, fg.y)
+                x1, y1 = min(rw, fg.x + fg.width), min(rh, fg.y + fg.height)
+                pic = QImage(fg.width, fg.height, QImage.Format.Format_ARGB32_Premultiplied)
+                pic.fill(Qt.GlobalColor.transparent)
+                p = QPainter(pic)
+                if x1 > x0 and y1 > y0:
+                    scr = self.qimage(self.root.get_image(x0, y0, x1 - x0, y1 - y0, X.ZPixmap, 0xffffffff),
+                                      x1 - x0, y1 - y0, 24)
+                    p.drawImage(x0 - fg.x, y0 - fg.y, scr)
+                p.drawImage(cx, cy, content)
+                p.end()
+            pic = pic.scaled(SIZE, SIZE, Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+            tmp = CACHE / f".{wid}.png"
+            if pic.save(str(tmp), "PNG"):
+                os.replace(tmp, CACHE / f"{wid}.png")
+        except (error.XError, error.BadWindow, error.BadMatch, error.BadDrawable, OSError):
+            pass
+
+    def run(self):
+        fd = self.d.fileno()
+        next_shot = time.monotonic() + 0.4
+        while True:
+            timeout = max(0.0, next_shot - time.monotonic())
+            if not self.d.pending_events():
+                select.select([fd], [], [], timeout)
+            while self.d.pending_events():
+                e = self.d.next_event()
+                if e.type != X.PropertyNotify:
+                    continue
+                if e.atom == self.ACTIVE:
+                    new = self.get_active()
+                    if new != self.active:
+                        # the window you leave, while it's still on the screen
+                        self.shot(self.active)
+                        self.active = new
+                        next_shot = time.monotonic() + 0.4
+                elif e.atom == self.CLIENTS:
+                    self.clean()
+            if time.monotonic() >= next_shot:
+                self.shot(self.active)
+                next_shot = time.monotonic() + EVERY
+
+
+if __name__ == "__main__":
+    app = QGuiApplication(sys.argv[:1])
+    Shots().run()
