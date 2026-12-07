@@ -603,13 +603,18 @@ look_only_autostart() { # look_only_autostart <look> <its config folder>
 # - the printer tray applet, while no printing system (CUPS) is installed
 # - KDE's accessibility service (sticky/slow/bounce keys, mouse keys, visual bell),
 #   while none of those is turned on; turning one on in System Settings starts it
+# - Kali's "copy missing files from /etc/skel" at login: with ~/.config being the
+#   look's own folder (a link) it fails at every login, and the looks bring their own
+# - Kali's screen auto-resize for virtual machines, on a laptop that isn't one
 unused_autostart() { # unused_autostart <look's config folder>
   local dir="$1/autostart" f unused
-  for f in print-applet.desktop kaccess.desktop; do
+  for f in print-applet.desktop kaccess.desktop kali-sync-skel.desktop xautoresize.desktop; do
     [[ -e /etc/xdg/autostart/$f ]] || continue
     case $f in
       print-applet.desktop) command -v lpstat >/dev/null && unused= || unused=1 ;;
       kaccess.desktop) grep -qsi '=true' "$1/kaccessrc" && unused= || unused=1 ;;
+      kali-sync-skel.desktop) [[ -L $HOME/.config ]] && unused=1 || unused= ;;
+      xautoresize.desktop) systemd-detect-virt -q 2>/dev/null && unused= || unused=1 ;;
     esac
     if [[ -n $unused ]]; then
       if ! [[ -e $dir/$f ]]; then
@@ -667,6 +672,12 @@ fix_polkit_agent() {
 [Service]
 ExecStart=
 ExecStart=/bin/sh -c 'if [ -n "\$USE_UAC_AGENT" ] && [ -x $lib/kf6/uac-polkit-agent ]; then exec $lib/kf6/uac-polkit-agent; else exec $lib/polkit-kde-authentication-agent-1; fi'
+# At login the last session's agent can still be registered ("an authentication agent
+# already exists"): the new one gave up for the whole session, and every action that
+# needs your password (forgetting a Wi-Fi network, changing a system setting) failed
+# without asking. Try again until it's in.
+Restart=always
+RestartSec=3
 EOF
 }
 

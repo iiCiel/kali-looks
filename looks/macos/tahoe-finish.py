@@ -1560,6 +1560,7 @@ def settings_forward():
     if cc.is_dir():
         for patch in ("patch-controlcenter-forward.py", "patch-controlcenter-wifi-names.py"):
             subprocess.run([sys.executable, str(HERE / patch), str(cc)], capture_output=True, check=False)
+        subprocess.run([sys.executable, str(HERE / "patch-wifi-menu.py"), str(PLASMOIDS)], capture_output=True, check=False)
 
 
 def settings_on_screen(tree):
