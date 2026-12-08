@@ -6,7 +6,7 @@ made with ChatGPT.
 
 | Part | What it looks like |
 |---|---|
-| Wallpapers | **Picnic Meadow** (bunnies, a fox and a hedgehog under a lavender tree), **Pip's Lake**, **Cats' Reading Nook**. Each has a night version that comes up in dark mode. The meadow is put up; the others are in the wallpaper picker. |
+| Wallpapers | **Picnic Meadow** (bunnies, a fox and a hedgehog under a lavender tree), **Pip's Lake**, **Cats' Reading Nook**, **Seaside Village**, **Mushroom Glade**, **Lavender Balloons**, **Snowy Pond**, **Sky Islands**, **Blossom Garden**. Each has a night version that comes up in dark mode. The meadow is put up; the others are in the wallpaper picker. |
 | Icons | Storybook icons for every folder and Places item, about a thousand file types, drives, System Settings pages and the Dock: a cat for Finder, a bunny for Settings, an owl for Terminal, a hedgehog for Notes, flowers for Photos, a raccoon in the full trash (a mouse on the empty one). Apps that have their own brand keep it. (`icons.py`, theme `Storybook-Icons` / `-dark`) |
 | Windows | Cream paper windows; title bars in cream with soft rose, peach and sage buttons, Fredoka titles in plum, and plum-tinted shadows. Dark mode: dusky plum. (`themes.py`) |
 | Controls | Lavender selections and hovers, plum menu highlights, pill buttons, plum checkboxes and sliders, cream menus (Kvantum, recolored from Tahoe's). |

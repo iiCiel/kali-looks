@@ -47,6 +47,12 @@ WALLPAPER_PACKS = {
     "StorybookMeadow": ("meadow_day.jpg", "meadow_night.jpg", "Storybook: Picnic Meadow"),
     "Storybook": ("day.jpg", "night.jpg", "Storybook: Pip's Lake"),
     "StorybookNook": ("nook_day.jpg", "nook_night.jpg", "Storybook: Cats' Reading Nook"),
+    "StorybookSeaside": ("seaside_day.jpg", "seaside_night.jpg", "Storybook: Seaside Village"),
+    "StorybookMushroom": ("mushroom_day.jpg", "mushroom_night.jpg", "Storybook: Mushroom Glade"),
+    "StorybookBalloons": ("balloons_day.jpg", "balloons_night.jpg", "Storybook: Lavender Balloons"),
+    "StorybookWinter": ("winter_day.jpg", "winter_night.jpg", "Storybook: Snowy Pond"),
+    "StorybookIslands": ("islands_day.jpg", "islands_night.jpg", "Storybook: Sky Islands"),
+    "StorybookGarden": ("garden_day.jpg", "garden_night.jpg", "Storybook: Blossom Garden"),
 }
 WALL_RX = r"/wallpapers/Storybook[A-Za-z]*/?$"
 LAUNCHPAD = HOME / ".local/share/applications/org.kde.mac-tahoe-liquid-kde.apps.desktop"
