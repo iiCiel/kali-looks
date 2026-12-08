@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.storybook.pip",
+    "Name": "Pip",
+    "Description": "Pip keeps you company on the desktop: tea in the morning, a wave by day, a book in the evening, a nap at night",
+    "Icon": "face-smile",
+    "Category": "Miscellaneous",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

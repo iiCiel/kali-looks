@@ -658,7 +658,8 @@ def kvantum(tree):
         solid_content(dst / (name + ".kvconfig"))
     chooser = kv / "kvantum.kvconfig"
     text = chooser.read_text() if chooser.exists() else ""
-    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Dark)?$", text):
+    # (Storybook: its recolored copies of the same theme count too)
+    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Storybook)?(Dark)?$", text):
         return
     kdeglobals = Path(tree) / "kdeglobals"
     scheme = re.search(r"(?m)^ColorScheme=(.*)$", kdeglobals.read_text()) if kdeglobals.exists() else None
@@ -1622,6 +1623,12 @@ def cursor_for_chromium():
     log("Mac cursors in Chrome and Electron apps too")
 
 
+def storybook(arg):
+    """The Storybook touch on top of the Mac look (storybook/; `looks storybook off`
+    turns it off). Never stops the session from starting."""
+    subprocess.run([sys.executable, str(HERE / "storybook/storybook.py"), str(arg)], check=False)
+
+
 def main():
     if sys.argv[1:] == ["--screens"]:
         screens_live()
@@ -1640,6 +1647,7 @@ def main():
         screens_live()
         wallpaper_sync()
         place_widgets()
+        storybook("--live")
         return
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -1672,6 +1680,7 @@ def main():
     spotlight(tree)
     finder_names(tree)
     subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "lockscreen.py"), tree])
+    storybook(tree)
 
 
 if __name__ == "__main__":

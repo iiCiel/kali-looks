@@ -12,6 +12,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
+import QtCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasma5support as P5Support
@@ -28,7 +29,8 @@ PlasmoidItem {
     readonly property var listColors: ({
         red: ["#ff3b30", "#ff453a"], orange: ["#ff9500", "#ff9f0a"], yellow: ["#ffcc00", "#ffd60a"],
         green: ["#34c759", "#30d158"], blue: ["#007aff", "#0a84ff"], purple: ["#af52de", "#bf5af2"],
-        brown: ["#a2845e", "#ac8e68"], gray: ["#8e8e93", "#98989d"]
+        brown: ["#a2845e", "#ac8e68"], gray: ["#8e8e93", "#98989d"],
+        plum: ["#6b4fa0", "#b79ce6"]      // Storybook's plum (looks/macos/storybook)
     })
 
     MacOSColors {
@@ -323,14 +325,36 @@ PlasmoidItem {
                     onCancelled: { card.adding = false; root.busy = false; }
                 }
             }
+            // Storybook (looks/macos/storybook): Pip naps in an empty list. The picture is
+            // there only while Storybook is on; without it this is the Mac's "No Reminders".
+            Image {
+                id: napPip
+                readonly property bool shown: status === Image.Ready && emptyText.visible
+                    && list.height > 90 * card.u
+                source: StandardPaths.writableLocation(StandardPaths.GenericDataLocation)
+                    + "/kali-looks/storybook/pip-sleep.png"
+                visible: shown
+                height: Math.min(64 * card.u, list.height * 0.45)
+                width: height * 1.16
+                fillMode: Image.PreserveAspectFit
+                smooth: true; mipmap: true
+                anchors.horizontalCenter: list.horizontalCenter
+                anchors.bottom: emptyText.top
+                anchors.bottomMargin: 6 * card.u
+            }
             Text {
+                id: emptyText
                 visible: items.count === 0 && !card.adding && root.loaded
-                text: i18n("No Reminders")
+                text: napPip.status === Image.Ready ? i18n("Nothing here. Pip is taking a nap.") : i18n("No Reminders")
                 font.family: card.textFont
                 font.pixelSize: (card.compact ? 12 : 13) * card.u
                 color: card.secondary
+                width: list.width - 16 * card.u
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
                 anchors.horizontalCenter: list.horizontalCenter
                 anchors.verticalCenter: list.verticalCenter
+                anchors.verticalCenterOffset: napPip.shown ? napPip.height / 2 : 0
             }
         }
     }

@@ -10,6 +10,8 @@
 LOOK_TITLE="macOS Tahoe"
 # Tahoe's own wallpaper package (light/dark picture follows the appearance)
 LOOK_WALLPAPER="$HOME/.local/share/wallpapers/MacTahoe/"
+# Storybook (looks/macos/storybook): Pip's lake instead, unless `looks storybook off`
+[[ -e $HOME/.local/share/kali-looks/storybook-off ]] || LOOK_WALLPAPER="$HOME/.local/share/wallpapers/Storybook/"
 MAC_REPO="https://github.com/lestercorderomurillo/macos-tahoe-liquid-kde.git"
 MAC_COMMIT="aa482a96a689694564d0cec22987e35291274afb"   # 0.85.2
 MAC_SRC="$SRC_DIR/macos-tahoe"

@@ -11,7 +11,8 @@ KCM.SimpleKCM {
 
     readonly property var colors: [
         ["red", "#ff3b30"], ["orange", "#ff9500"], ["yellow", "#ffcc00"], ["green", "#34c759"],
-        ["blue", "#007aff"], ["purple", "#af52de"], ["brown", "#a2845e"], ["gray", "#8e8e93"]
+        ["blue", "#007aff"], ["purple", "#af52de"], ["brown", "#a2845e"], ["gray", "#8e8e93"],
+        ["plum", "#6b4fa0"]
     ]
 
     Kirigami.FormLayout {

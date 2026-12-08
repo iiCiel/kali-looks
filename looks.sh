@@ -14,6 +14,7 @@
 #   looks sandbox <look> start|stop|shot NAME|run CMD   a hidden session, for testing
 #   looks wallpaper [look]         a look's wallpaper; fills in screens showing Plasma's blue default
 #   looks dock-apps list|quit ID   running apps, windows or not (the macOS Tahoe Dock uses it)
+#   looks storybook [on|off]       the storybook touch on macOS Tahoe (Pip, pastel art, cream and plum)
 #   looks help
 set -Eeuo pipefail
 
@@ -208,7 +209,7 @@ cmd_install() {
   ok "Installed: $BIN_DIR/looks  (make sure $BIN_DIR is on your PATH)"
 }
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
 case "${1:-help}" in
   list|ls|status) cmd_list ;;
@@ -235,6 +236,14 @@ case "${1:-help}" in
   session-start) cmd_session_start ;;
   keep-display) cmd_keep_display ;;
   dock-apps) shift; exec "$HERE/looks/macos/dock-apps" "$@" ;;
+  storybook)
+    case ${2:-status} in
+      on|off)
+        [[ $(current_look) == macos ]] || die "Log into macOS Tahoe first (Storybook dresses that look)."
+        exec python3 "$HERE/looks/macos/storybook/storybook.py" "$2" ;;
+      status) exec python3 "$HERE/looks/macos/storybook/storybook.py" status ;;
+      *) die "usage: looks storybook [on|off|status]" ;;
+    esac ;;
   sandbox)
     [[ ${2:-} != xfce ]] || die "macOS (Xfce) is your own Xfce desktop; it has no hidden session."
     shift; cmd_sandbox "$@" ;;

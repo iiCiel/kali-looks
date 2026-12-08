@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Id": "org.kalilooks.storybook.splash",
+    "Name": "Storybook start-up",
+    "Description": "kali-looks: Pip says hello while the desktop starts (splash screen only)",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-APIVersion": "2"
+}

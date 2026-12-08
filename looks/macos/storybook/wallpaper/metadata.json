@@ -1,0 +1,9 @@
+{
+  "KPlugin": {
+    "Id": "Storybook",
+    "Name": "Storybook",
+    "Description": "Pip's lake, by day (a night picture in dark mode)",
+    "License": "CC-BY-SA-4.0",
+    "Authors": [{ "Name": "kali-looks (art made with ChatGPT)" }]
+  }
+}
