@@ -199,6 +199,7 @@ def install_files():
     tmp = DATA / "storybook-splash-build"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(splash, tmp)
+    (tmp / "contents/splash/images").mkdir(parents=True, exist_ok=True)
     for name in ("paper.jpg", "pip-wave.png", "pip-sleep.png", "pip-tea.png", "pip-lantern.png"):
         shutil.copyfile(ART / name, tmp / "contents/splash/images" / name)
     if sync_tree(tmp, LNF / SPLASH):
@@ -208,6 +209,7 @@ def install_files():
     tmp = DATA / "storybook-pip-build"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(HERE / "pip", tmp)
+    (tmp / "contents/images").mkdir(parents=True, exist_ok=True)
     for f in ART.glob("pip-*.png"):
         shutil.copyfile(f, tmp / "contents/images" / f.name)
     if sync_tree(tmp, PLASMOIDS / PIP):
