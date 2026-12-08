@@ -25,11 +25,11 @@ SRC_PLASMOIDS = "src/offline/plasmoids"
 CC = "org.kde.mac-tahoe-liquid-kde.controlcenter/contents/ui"
 WIFI = "org.kde.mac-tahoe-liquid-kde.wifi/contents/ui"
 SYMBOLS = ["mttkde-control-wifi-0.svg", "mttkde-control-wifi-1.svg", "mttkde-control-wifi-2.svg",
-           "mttkde-control-ethernet-bar.svg"]
+           "mttkde-control-wifi-alert.svg", "mttkde-control-ethernet-bar.svg"]
 
 WIFI_SYMBOL_OLD = '''        symbol: network.wirelessEnabled ? (connection.connectionIcon.indexOf("wireless") >= 0 ? connection.connectionIcon : "network-wireless") : "network-wireless-offline"
 '''
-WIFI_SYMBOL_NEW = '''        // kali-looks: signal bars as on a Mac (unlit arcs faded), Ethernet's "<...>" on a cable
+WIFI_SYMBOL_V1 = '''        // kali-looks: signal bars as on a Mac (unlit arcs faded), Ethernet's "<...>" on a cable
         symbol: {
             const icon = connection.connectionIcon || "";
             if (/^network-wired/.test(icon) && !/disconnected/.test(icon)) return "kali-ethernet";
@@ -39,9 +39,22 @@ WIFI_SYMBOL_NEW = '''        // kali-looks: signal bars as on a Mac (unlit arcs 
             return "kali-wifi-0";
         }
 '''
+WIFI_SYMBOL_NEW = '''        // kali-looks: signal bars as on a Mac (unlit arcs faded), Ethernet's "<...>" on a cable,
+        // and faded bars with "!" when joined but with no internet (Plasma's "-limited")
+        symbol: {
+            const icon = connection.connectionIcon || "";
+            if (/^network-wired/.test(icon) && !/disconnected/.test(icon)) return "kali-ethernet";
+            if (!network.wirelessEnabled) return "network-wireless-offline";
+            const level = /^network-wireless-(\\d+)/.exec(icon);
+            if (level && /-limited/.test(icon)) return "kali-wifi-alert";
+            if (level) return Number(level[1]) >= 55 ? "network-wireless" : Number(level[1]) >= 30 ? "kali-wifi-2" : "kali-wifi-1";
+            return "kali-wifi-0";
+        }
+'''
 
 STYLE_OLD = '''    var names = {"mac-menu-chevron":"notification-options",'''
-STYLE_NEW = '''    var names = {"kali-wifi-0":"wifi-0", "kali-wifi-1":"wifi-1", "kali-wifi-2":"wifi-2", "kali-ethernet":"ethernet-bar", "mac-menu-chevron":"notification-options",'''
+STYLE_V1 = '''    var names = {"kali-wifi-0":"wifi-0", "kali-wifi-1":"wifi-1", "kali-wifi-2":"wifi-2", "kali-ethernet":"ethernet-bar", "mac-menu-chevron":"notification-options",'''
+STYLE_NEW = '''    var names = {"kali-wifi-0":"wifi-0", "kali-wifi-1":"wifi-1", "kali-wifi-2":"wifi-2", "kali-wifi-alert":"wifi-alert", "kali-ethernet":"ethernet-bar", "mac-menu-chevron":"notification-options",'''
 
 FORGET_FN_OLD = '''    function keptPath(ssid) {'''
 FORGET_FN_NEW = '''    // kali-looks: Forget This Network: every saved profile of that network
@@ -113,6 +126,15 @@ EDITS = [
 ]
 
 
+UPGRADES = [(WIFI_SYMBOL_V1, WIFI_SYMBOL_NEW), (STYLE_V1, STYLE_NEW)]
+
+
+def applied(new, s):
+    """forget() goes in once: going by its whole text would add it again whenever what
+    follows it changes, which broke the Wi-Fi menu ("Duplicate method name")."""
+    return new == FORGET_FN_NEW and "    function forget(ssid) {" in s
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -121,12 +143,15 @@ def main():
     texts = {}
     for rel, old, new in EDITS:
         s = texts.setdefault(rel, (root / rel).read_text())
-        if new not in s and old not in s:
+        for earlier, now in UPGRADES:  # copies patched by an earlier version of this script
+            s = s.replace(earlier, now)
+        texts[rel] = s
+        if new not in s and old not in s and not applied(new, s):
             sys.exit(f"wifi menu: {rel} changed upstream; not patched")
     patched = already = 0
     for rel, old, new in EDITS:
         s = texts[rel]
-        if new in s:
+        if new in s or applied(new, s):
             already += 1
         else:
             texts[rel] = s.replace(old, new, 1)

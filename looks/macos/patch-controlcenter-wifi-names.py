@@ -71,10 +71,25 @@ def main():
     texts = {}
     for rel, old, new in EDITS:
         texts.setdefault(rel, (ui / rel).read_text())
+    # patch-wifi-menu.py later puts forget() inside the KEPT block, so the block as a whole
+    # is no longer found on a second run: go by its id instead. A run before this check
+    # added the block twice ("Duplicate method name", and the Wi-Fi menu wouldn't open):
+    # keep one copy: the first list of saved profiles, and the last keptPath (the one
+    # after forget(), where patch-wifi-menu.py looks for it).
+    s = texts["WifiView.qml"]
+    listing = KEPT[KEPT.index("    // kali-looks: one row"):KEPT.index("    function keptPath")]
+    kept_fn = KEPT[KEPT.index("    function keptPath"):]
+    while s.count(listing) > 1:
+        at = s.find(listing, s.find(listing) + len(listing))
+        s = s[:at] + s[at + len(listing):]
+    while s.count(kept_fn) > 1:
+        at = s.find(kept_fn)
+        s = s[:at] + s[at + len(kept_fn):]
+    texts["WifiView.qml"] = s
     patched = already = 0
     for rel, old, new in EDITS:
         s = texts[rel]
-        if new in s:
+        if new in s or (new == KEPT and "id: savedWifi" in s):
             already += 1
         elif old in s:
             texts[rel] = s.replace(old, new, 1)
