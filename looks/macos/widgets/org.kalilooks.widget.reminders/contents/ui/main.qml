@@ -325,14 +325,14 @@ PlasmoidItem {
                     onCancelled: { card.adding = false; root.busy = false; }
                 }
             }
-            // Storybook (looks/macos/storybook): Pip naps in an empty list. The picture is
+            // Storybook (looks/macos/storybook): Mochi naps in an empty list. The picture is
             // there only while Storybook is on; without it this is the Mac's "No Reminders".
             Image {
                 id: napPip
                 readonly property bool shown: status === Image.Ready && emptyText.visible
                     && list.height > 90 * card.u
                 source: StandardPaths.writableLocation(StandardPaths.GenericDataLocation)
-                    + "/kali-looks/storybook/pip-sleep.png"
+                    + "/kali-looks/storybook/mochi-sleep.png"
                 visible: shown
                 height: Math.min(64 * card.u, list.height * 0.45)
                 width: height * 1.16
@@ -345,7 +345,7 @@ PlasmoidItem {
             Text {
                 id: emptyText
                 visible: items.count === 0 && !card.adding && root.loaded
-                text: napPip.status === Image.Ready ? i18n("Nothing here. Pip is taking a nap.") : i18n("No Reminders")
+                text: napPip.status === Image.Ready ? i18n("Nothing here. Mochi is taking a nap.") : i18n("No Reminders")
                 font.family: card.textFont
                 font.pixelSize: (card.compact ? 12 : 13) * card.u
                 color: card.secondary

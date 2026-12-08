@@ -1,6 +1,8 @@
-// kali-looks Storybook: Pip on the desktop. What he's doing follows the time of day;
-// he bobs gently (6 px every 4 s) and says something when you click him. Everything
-// rests when Plasma's animations are turned off.
+// kali-looks Storybook: a friend on the desktop: Mochi the kitten or Pip the robot
+// (right-click to switch). What they're doing follows the time of day: tea in the morning,
+// a wave by day, a book in the evening, a lantern late, asleep at night. They bob gently
+// (6 px every 4 s) and say something when you click them. Everything rests when Plasma's
+// animations are turned off.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -12,20 +14,37 @@ PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
 
+    readonly property string friend: Plasmoid.configuration.friend === "pip" ? "pip" : "mochi"
+    readonly property string friendName: friend === "pip" ? "Pip" : "Mochi"
     property int hour: new Date().getHours()
     readonly property string pose: hour < 6 || hour >= 23 ? "sleep"
         : hour < 10 ? "tea" : hour < 17 ? "wave" : hour < 21 ? "read" : "lantern"
     readonly property var lines: ({
-        sleep: ["Zzz… Pip is taking a nap.", "Shh. It's very late."],
+        sleep: ["Zzz… %1 is taking a nap.", "Shh. It's very late."],
         tea: ["Good morning! Tea's ready.", "Slow start, big day."],
         wave: ["Hi! One thing at a time.", "You've got this.", "Don't forget a break!"],
         read: ["Good evening. Story time?", "Nice work today."],
-        lantern: ["Getting late. Bed soon?", "Pip will keep the light on."]
+        lantern: ["Getting late. Bed soon?", "%1 will keep the light on."]
     })
     readonly property bool still: Kirigami.Units.longDuration === 0
 
-    toolTipMainText: "Pip"
-    toolTipSubText: lines[pose][0]
+    function say(i) { return root.lines[root.pose][i].replace("%1", root.friendName); }
+
+    toolTipMainText: friendName
+    toolTipSubText: say(0)
+
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: i18n("Mochi the kitten")
+            icon.name: root.friend === "mochi" ? "checkmark" : ""
+            onTriggered: Plasmoid.configuration.friend = "mochi"
+        },
+        PlasmaCore.Action {
+            text: i18n("Pip the robot")
+            icon.name: root.friend === "pip" ? "checkmark" : ""
+            onTriggered: Plasmoid.configuration.friend = "pip"
+        }
+    ]
 
     Timer {
         interval: 60000; running: true; repeat: true
@@ -44,8 +63,8 @@ PlasmoidItem {
             anchors.topMargin: bubble.height + 6
 
             Image {
-                id: pip
-                source: Qt.resolvedUrl("../images/pip-" + root.pose + ".png")
+                id: pic
+                source: Qt.resolvedUrl("../images/" + root.friend + "-" + root.pose + ".png")
                 width: parent.width
                 height: parent.height - 8
                 fillMode: Image.PreserveAspectFit
@@ -68,11 +87,11 @@ PlasmoidItem {
             }
 
             MouseArea {
-                anchors.fill: pip
+                anchors.fill: pic
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     const l = root.lines[root.pose];
-                    bubbleText.text = l[Math.floor(Math.random() * l.length)];
+                    bubbleText.text = root.say(Math.floor(Math.random() * l.length));
                     bubble.opacity = 1;
                     hide.restart();
                 }

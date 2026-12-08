@@ -10,7 +10,7 @@ Rectangle {
     readonly property int hour: new Date().getHours()
     readonly property string pose: hour < 5 || hour >= 23 ? "sleep"
         : hour < 11 ? "tea" : hour < 19 ? "wave" : "lantern"
-    readonly property string greeting: hour < 5 ? "Up late? Pip's here too."
+    readonly property string greeting: hour < 5 ? "Up late? Mochi's here too."
         : hour < 12 ? "Good morning!" : hour < 18 ? "Good afternoon!" : "Good evening!"
 
     Image {
@@ -35,7 +35,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             Image {
                 id: pip
-                source: "images/pip-" + root.pose + ".png"
+                source: "images/mochi-" + root.pose + ".png"
                 width: parent.width; height: parent.height
                 fillMode: Image.PreserveAspectFit
                 smooth: true; mipmap: true

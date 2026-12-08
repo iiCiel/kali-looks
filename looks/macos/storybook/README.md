@@ -1,30 +1,36 @@
 # Storybook (on macOS Tahoe)
 
-Everything stays Mac (menu bar, Dock, Launchpad, Control Center, glass, window buttons);
-Storybook dresses it in pastel storybook illustrations with Pip, the Command Center's robot.
+The macOS Tahoe look, still laid out like a Mac (menu bar, Dock, Launchpad, Control Center,
+window buttons), redrawn as a pastel storybook. All the art is hand-drawn-style illustration
+made with ChatGPT.
 
-- **Wallpaper:** Pip fishing on Lake Tahoe; in dark mode the same lake at night, Pip asleep.
-- **Lock screen** and **start-up splash** (Pip, a greeting for the time of day, plum dots).
-- **Colors** in every app: cream paper and plum (`StorybookLight`), dusky plum at night
-  (`StorybookDark`). Tahoe's own Qt theme (Kvantum) is recolored, Finder's too, and the Tahoe
-  light/dark switch picks the storybook versions.
-- **Fonts:** Nunito for text, Fredoka for window titles (both SIL OFL, in `fonts/`).
-- **Pip** on the desktop: tea in the morning, a wave by day, a book in the evening, a lantern
-  late, asleep at night. Click him and he says something. Remove him like any widget.
-- **Reminders** widget in plum, and Pip naps in an empty list.
-- **Terminal:** a Storybook Konsole profile.
+| Part | What it looks like |
+|---|---|
+| Wallpapers | **Picnic Meadow** (bunnies, a fox and a hedgehog under a lavender tree), **Pip's Lake**, **Cats' Reading Nook**. Each has a night version that comes up in dark mode. The meadow is put up; the others are in the wallpaper picker. |
+| Icons | Storybook icons for every folder and Places item, about a thousand file types, drives, System Settings pages and the Dock: a cat for Finder, a bunny for Settings, an owl for Terminal, a hedgehog for Notes, flowers for Photos, a raccoon in the full trash (a mouse on the empty one). Apps that have their own brand keep it. (`icons.py`, theme `Storybook-Icons` / `-dark`) |
+| Windows | Cream paper windows; title bars in cream with soft rose, peach and sage buttons, Fredoka titles in plum, and plum-tinted shadows. Dark mode: dusky plum. (`themes.py`) |
+| Controls | Lavender selections and hovers, plum menu highlights, pill buttons, plum checkboxes and sliders, cream menus (Kvantum, recolored from Tahoe's). |
+| Menu bar and Control Center | Cream tiles, Nunito text, plum where macOS uses blue; popups, tooltips and notifications in the storybook Plasma style. |
+| Desktop friend | **Mochi** the kitten (right-click to switch to **Pip**): tea in the morning, a wave by day, a book in the evening, a lantern late, asleep at night. Click to hear from them. |
+| Also | Start-up splash with Mochi, the lock screen, Reminders in plum with Mochi napping in an empty list, a storybook Terminal, Nunito and Fredoka fonts (SIL OFL, in `fonts/`). |
 
 ```
-looks storybook off     # back to plain macOS Tahoe (your old wallpaper comes back)
+looks storybook off     # back to plain macOS Tahoe (your own wallpaper comes back)
 looks storybook on
 ```
 
 Runs before every Tahoe session (`tahoe-finish.py` → `storybook.py <tree>`) and once the
-session is up (`storybook.py --live`). Not changed: the login screen (shared by every look),
-GTK and Electron/Chromium apps (Firefox, Claude, Chrome draw their own windows).
+session is up (`storybook.py --live`). Everything it changes outside its own files is saved
+first and put back on `off`; a Tahoe reinstall is redone at the next login. The light/dark
+switch in the Control Center picks the storybook versions.
+
+Not changed: the Apple logo (it's inside the compiled global menu), the login screen
+(shared by every look), and apps that draw their own windows (Firefox, Chrome, Claude,
+Electron apps).
 
 ## The art
 
-Made with ChatGPT's image tool through the Codex CLI, in the storybook style (prompts end with
-the same style line; Pip is described the same way every time). `tools/cut-stickers.py` cuts a
-3×2 sticker sheet into transparent PNGs. `art/day.jpg` and `art/night.jpg` are 1920×1080.
+Made with ChatGPT's image tool through the Codex CLI. Every prompt ends with the same style
+line (soft children's storybook illustration, pastel lavender/lilac/blush/peach/sage/cream,
+paper grain, thin warm-brown outlines, no text). Icons come as 3×2 sticker sheets cut by
+`tools/cut-stickers.py`; wallpapers are 1920×1080 with a night redraw made from the day one.
