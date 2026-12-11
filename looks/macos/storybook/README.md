@@ -26,8 +26,10 @@ looks skin              # which one is on
 looks storybook on|off  # older names for skin storybook / skin tahoe
 ```
 
-A switch takes about ten seconds; window titles and the menu bar's font change fully at
-the next login (the Control Center's Look button itself appears after the first one).
+A switch takes about fifteen seconds: at the end the menu bar, Dock and window manager
+restart once (open windows stay), so every font and icon is the new look's. Apps that were
+already open with their own font engine (Claude, Discord, Chrome) show the new font after
+you reopen them.
 
 ## How it works
 

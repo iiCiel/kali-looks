@@ -172,7 +172,7 @@ class Picker(QWidget):
             c.set_selected(c is card)
             c.setEnabled(False)
         title = next(t for n, t, _, _ in looks() if n == card.name)
-        self.status.setText(f"Switching to {title}… about ten seconds. The screen may flicker.")
+        self.status.setText(f"Switching to {title}… about fifteen seconds. The menu bar and Dock reload once.")
         self.bar.show()
         self.close_btn.setEnabled(False)
         self.proc = QProcess(self)
@@ -189,9 +189,9 @@ class Picker(QWidget):
             c.setEnabled(True)
         if code == 0:
             self.current = card.name
-            self.status.setText(f"{title} is on. Window titles change fully at your next login.")
+            self.status.setText(f"{title} is on.")
             subprocess.Popen(["notify-send", "-a", "Desktop Look", "-i", "preferences-desktop-theme",
-                              f"{title} is on", "Window titles change fully at your next login."])
+                              f"{title} is on", "Desktop Look"])
             QTimer.singleShot(2500, self.close)
         else:
             self.status.setText("That didn't work: " + (out.splitlines()[-1] if out else f"exit {code}"))

@@ -183,7 +183,47 @@ def kwrite(path, group, key, value=None):
     for g in group.split("]["):
         groups += ["--group", g]
     tail = ["--delete"] if value is None else [value]
-    subprocess.run(["kwriteconfig6", "--file", str(path), *groups, "--key", key, *tail], check=False)
+    # --notify: running apps, KWin's window titles and KDE's GTK settings sync hear about it
+    # (without it they kept the last skin's font until the next login)
+    import os
+    notify = ["--notify"] if os.environ.get("DBUS_SESSION_BUS_ADDRESS") else []
+    subprocess.run(["kwriteconfig6", *notify, "--file", str(path), *groups, "--key", key, *tail], check=False)
+
+
+# GTK apps (and Electron ones like Claude, Discord) take the font from these, which KDE
+# only rewrites when it notices the KDE font change: a skin's font could stay behind.
+def gtk_font(tree, live):
+    f = kread(Path(tree) / "kdeglobals", "General", "font") or "SF Pro Text,10"
+    family, size = (f.split(",") + ["10"])[:2]
+    try:
+        size = int(float(size))
+    except ValueError:
+        size = 10
+    changed = False
+    for ini in ("gtk-3.0/settings.ini", "gtk-4.0/settings.ini"):
+        g = Path(tree) / ini
+        if not g.is_file():
+            continue
+        text = g.read_text()
+        new = re.sub(r"(?m)^gtk-font-name=.*$", f"gtk-font-name={family},  {size}", text)
+        if new != text:
+            g.write_text(new)
+            changed = True
+    xs = Path(tree) / "xsettingsd/xsettingsd.conf"
+    if xs.is_file():
+        text = xs.read_text()
+        new = re.sub(r'(?m)^Gtk/FontName ".*"$', f'Gtk/FontName "{family},  {size}"', text)
+        if new != text:
+            xs.write_text(new)
+            changed = True
+    if live:
+        for key in ("font-name", "document-font-name"):
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, f"{family}  {size}"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if changed:
+            subprocess.run(["pkill", "-HUP", "-x", "xsettingsd"], check=False)
+    if changed:
+        log(f"GTK apps: {family}")
 
 
 def copy_if_changed(src, dst):
@@ -852,6 +892,7 @@ def apply_live(on, quick=False):
             subprocess.run(["systemctl", "--user", "start", f"{SEASON_UNIT}.timer"], check=False)
     patch_switch(on)
     fonts(tree, on, st)
+    gtk_font(tree, live=True)
     splash(tree, on)
     terminal(tree, on)
     icon, plasma = look_themes(tree, on, dark)
@@ -931,6 +972,20 @@ def switch_live(want):
     elif not had:
         apply_live(False)                        # tidy up anything left over
     choose(want)
+    # The menu bar, Control Center and Dock keep the skin they started with (their QML,
+    # fonts and the Dock's own icon names) until Plasma's shell starts again, and KWin keeps
+    # the window-title font it started with: restart both now (a few seconds; open windows
+    # and apps aren't touched). KWin only on X11, where it can be replaced under the windows.
+    import os
+    import time
+    if shutil.which("systemctl"):
+        units = ["plasma-plasmashell.service"]
+        if os.environ.get("XDG_SESSION_TYPE") == "x11":
+            units.insert(0, "plasma-kwin_x11.service")
+        for unit in units:
+            subprocess.run(["systemctl", "--user", "restart", unit], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            time.sleep(2)
 
 
 def offline(tree, on, st):
@@ -951,6 +1006,7 @@ def offline(tree, on, st):
     qml_touch(on, st)
     dock_mac_icons_file(tree, on, st)
     fonts(tree, on, st)
+    gtk_font(tree, live=False)
     wallpaper_files(tree, on, st)
     splash(tree, on)
     terminal(tree, on)
@@ -1005,7 +1061,7 @@ def main():
     if len(args) == 2 and args[0] == "use" and args[1] in CHOICES:
         switch_live(args[1])
         title = "macOS Tahoe" if args[1] == "tahoe" else load_skin(args[1]).TITLE
-        print(f"{title} is on. Window titles and the menu bar's font change fully at your next login.")
+        print(f"{title} is on.")
         return
     if len(args) != 1:
         sys.exit(__doc__)
