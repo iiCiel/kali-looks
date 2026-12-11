@@ -14,7 +14,8 @@
 #   looks sandbox <look> start|stop|shot NAME|run CMD   a hidden session, for testing
 #   looks wallpaper [look]         a look's wallpaper; fills in screens showing Plasma's blue default
 #   looks dock-apps list|quit ID   running apps, windows or not (the macOS Tahoe Dock uses it)
-#   looks storybook [on|off]       the storybook touch on macOS Tahoe (Pip, pastel art, cream and plum)
+#   looks skin [tahoe|storybook|adventure]   how macOS Tahoe is dressed (also: Control Center → Look)
+#   looks storybook [on|off]       older name: on = skin storybook, off = skin tahoe
 #   looks help
 set -Eeuo pipefail
 
@@ -209,7 +210,7 @@ cmd_install() {
   ok "Installed: $BIN_DIR/looks  (make sure $BIN_DIR is on your PATH)"
 }
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 case "${1:-help}" in
   list|ls|status) cmd_list ;;
@@ -236,6 +237,15 @@ case "${1:-help}" in
   session-start) cmd_session_start ;;
   keep-display) cmd_keep_display ;;
   dock-apps) shift; exec "$HERE/looks/macos/dock-apps" "$@" ;;
+  skin|look-skin)
+    case ${2:-status} in
+      tahoe|storybook|adventure)
+        [[ $(current_look) == macos ]] || die "Log into macOS Tahoe first (the skins dress that look)."
+        exec python3 "$HERE/looks/macos/storybook/storybook.py" use "$2" ;;
+      status) exec python3 "$HERE/looks/macos/storybook/storybook.py" status ;;
+      pick|picker) exec python3 "$HERE/looks/macos/look-picker.py" ;;
+      *) die "usage: looks skin [tahoe|storybook|adventure|status|pick]" ;;
+    esac ;;
   storybook)
     case ${2:-status} in
       on|off)

@@ -11,6 +11,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
    Test (macOS Tahoe): Reminders, Calendar and a clock sit at the desktop's top left; right-click the desktop
    shows **Edit Widgets…**; in Reminders, + adds one and the circle checks it off; right-click a widget →
    **Widget Style → Solid** turns them all solid. Right-click anything, then ⇧⌘3: the screenshot shows the menu.
+   Control Center → **Look** opens Desktop Look; picking Adventure Tale changes the wallpaper, icons and
+   window buttons in about ten seconds, and macOS Tahoe puts the plain look back.
    Windows XP's Internet Explorer: after the first XP login, open
    https://greasyfork.org/scripts/492193 in it and click **Install** (Violentmonkey asks; this is Gplex,
    Google's old look). Then on www.google.com/gplex set Layout **Late 2011-Early 2012** and Gplex Settings

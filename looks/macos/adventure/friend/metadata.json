@@ -1,0 +1,18 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.adventure.friend",
+    "Name": "Adventure Friend",
+    "Description": "Juniper the fox explorer (or Ember the little dragon) keeps you company on the desktop: cocoa in the morning, a wave by day, a map in the evening, a lantern late, asleep at night",
+    "Icon": "face-smile",
+    "Category": "Miscellaneous",
+    "License": "GPL-3.0-or-later",
+    "Authors": [
+      {
+        "Name": "kali-looks"
+      }
+    ],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

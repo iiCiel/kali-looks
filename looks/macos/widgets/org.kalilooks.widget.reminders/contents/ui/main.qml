@@ -30,6 +30,7 @@ PlasmoidItem {
         red: ["#ff3b30", "#ff453a"], orange: ["#ff9500", "#ff9f0a"], yellow: ["#ffcc00", "#ffd60a"],
         green: ["#34c759", "#30d158"], blue: ["#007aff", "#0a84ff"], purple: ["#af52de", "#bf5af2"],
         brown: ["#a2845e", "#ac8e68"], gray: ["#8e8e93", "#98989d"],
+        teal: ["#2f6b5c", "#e0b25a"],     // Adventure Tale (looks/macos/adventure)
         plum: ["#6b4fa0", "#b79ce6"]      // Storybook's plum (looks/macos/storybook)
     })
 
@@ -325,8 +326,8 @@ PlasmoidItem {
                     onCancelled: { card.adding = false; root.busy = false; }
                 }
             }
-            // Storybook (looks/macos/storybook): Mochi naps in an empty list. The picture is
-            // there only while Storybook is on; without it this is the Mac's "No Reminders".
+            // A skin (looks/macos/storybook, adventure): its friend naps in an empty list. The
+            // picture is there only while a skin is on; without it this is the Mac's "No Reminders".
             Image {
                 id: napPip
                 readonly property bool shown: status === Image.Ready && emptyText.visible

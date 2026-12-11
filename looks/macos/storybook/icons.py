@@ -1,8 +1,9 @@
-"""kali-looks Storybook: the storybook icon theme.
+"""kali-looks skins: a skin's icon theme.
 
-Builds ~/.local/share/icons/Storybook-Icons (and -dark) from art/icons/*.png: every folder,
-file-type, drive and settings icon name the Tahoe icon theme has gets the storybook picture
-that fits it; anything without one falls through to Tahoe's own icons (Inherits).
+Builds ~/.local/share/icons/<PREFIX>-Icons (and -dark), e.g. Storybook-Icons, from the
+skin's art/icons/*.png: every folder, file-type, drive and settings icon name the Tahoe icon
+theme has gets the picture that fits it; anything without one falls through to Tahoe's own
+icons (Inherits). Every skin draws the same set of pictures (same file names).
 """
 import hashlib
 import re
@@ -12,11 +13,17 @@ from pathlib import Path
 
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
-ART = HERE / "art/icons"
 ICONS = HOME / ".local/share/icons"
-PARENTS = {"Storybook-Icons": "MacTahoeLiquidKde-Icons", "Storybook-Icons-dark": "MacTahoeLiquidKde-Icons-dark"}
+SKIN_NAMES = ("storybook", "adventure")
 SIZES = (16, 22, 24, 32, 48, 64, 96, 128, 256)
-STAMP = ".kali-looks-storybook"
+
+
+def parents(S):
+    return {f"{S.PREFIX}-Icons": "MacTahoeLiquidKde-Icons", f"{S.PREFIX}-Icons-dark": "MacTahoeLiquidKde-Icons-dark"}
+
+
+def stamp(S):
+    return f".kali-looks-{S.NAME}"
 
 # --- which picture each icon name gets -------------------------------------------------------
 PLACES = [  # (regex on the name, picture); first match wins
@@ -52,17 +59,17 @@ DEVICES = [
 ]
 # names apps, the Dock and System Settings ask for
 NAMED = {
-    "app-finder": ["storybook-dock-files", "org.kde.dolphin", "system-file-manager", "dolphin", "file-manager", "finder", "nautilus", "org.gnome.Nautilus", "thunar", "org.xfce.thunar", "pcmanfm"],
-    "app-settings": ["storybook-dock-settings", "preferences-system", "systemsettings", "org.kde.systemsettings", "preferences-desktop", "gnome-control-center", "xfce4-settings-manager", "system-settings", "preferences-other"],
+    "app-finder": ["SKIN-dock-files", "org.kde.dolphin", "system-file-manager", "dolphin", "file-manager", "finder", "nautilus", "org.gnome.Nautilus", "thunar", "org.xfce.thunar", "pcmanfm"],
+    "app-settings": ["SKIN-dock-settings", "preferences-system", "systemsettings", "org.kde.systemsettings", "preferences-desktop", "gnome-control-center", "xfce4-settings-manager", "system-settings", "preferences-other"],
     "app-terminal": ["utilities-terminal", "org.kde.konsole", "konsole", "terminal", "xterm", "org.xfce.terminal", "gnome-terminal", "org.gnome.Terminal", "kitty", "Alacritty", "qterminal"],
-    "app-notes": ["storybook-dock-notes", "accessories-text-editor", "org.kde.kate", "kate", "kwrite", "org.kde.kwrite", "gedit", "org.gnome.gedit", "mousepad", "org.xfce.mousepad", "text-editor", "org.gnome.TextEditor", "featherpad", "obsidian", "md.obsidian.Obsidian"],
-    "app-launchpad": ["storybook-launchpad"],
-    "role-photos": ["storybook-dock-photos", "org.kde.gwenview", "gwenview", "shotwell", "gnome-photos", "org.gnome.Loupe", "eog", "ristretto", "org.xfce.ristretto", "image-viewer", "multimedia-photo-viewer"],
-    "role-music": ["storybook-dock-music", "org.kde.elisa", "elisa", "rhythmbox", "org.gnome.Rhythmbox3", "audacious", "strawberry", "multimedia-audio-player"],
-    "role-calendar": ["storybook-dock-calendar", "org.kde.merkuro.calendar", "korganizer", "org.kde.korganizer", "office-calendar", "org.gnome.Calendar"],
-    "role-mail": ["storybook-dock-mail", "thunderbird", "org.mozilla.Thunderbird", "internet-mail", "kmail", "org.kde.kmail2", "evolution", "mail-client"],
-    "role-store": ["storybook-dock-store", "plasmadiscover", "org.kde.discover", "system-software-center", "org.gnome.Software"],
-    "role-video": ["storybook-dock-video", "mpv", "io.mpv.Mpv", "vlc", "org.videolan.VLC", "haruna", "org.kde.haruna", "smplayer", "totem", "multimedia-video-player", "celluloid"],
+    "app-notes": ["SKIN-dock-notes", "accessories-text-editor", "org.kde.kate", "kate", "kwrite", "org.kde.kwrite", "gedit", "org.gnome.gedit", "mousepad", "org.xfce.mousepad", "text-editor", "org.gnome.TextEditor", "featherpad", "obsidian", "md.obsidian.Obsidian"],
+    "app-launchpad": ["SKIN-launchpad"],
+    "role-photos": ["SKIN-dock-photos", "org.kde.gwenview", "gwenview", "shotwell", "gnome-photos", "org.gnome.Loupe", "eog", "ristretto", "org.xfce.ristretto", "image-viewer", "multimedia-photo-viewer"],
+    "role-music": ["SKIN-dock-music", "org.kde.elisa", "elisa", "rhythmbox", "org.gnome.Rhythmbox3", "audacious", "strawberry", "multimedia-audio-player"],
+    "role-calendar": ["SKIN-dock-calendar", "org.kde.merkuro.calendar", "korganizer", "org.kde.korganizer", "office-calendar", "org.gnome.Calendar"],
+    "role-mail": ["SKIN-dock-mail", "thunderbird", "org.mozilla.Thunderbird", "internet-mail", "kmail", "org.kde.kmail2", "evolution", "mail-client"],
+    "role-store": ["SKIN-dock-store", "plasmadiscover", "org.kde.discover", "system-software-center", "org.gnome.Software"],
+    "role-video": ["SKIN-dock-video", "mpv", "io.mpv.Mpv", "vlc", "org.videolan.VLC", "haruna", "org.kde.haruna", "smplayer", "totem", "multimedia-video-player", "celluloid"],
     "app-download": ["kget", "org.kde.kget", "transmission", "qbittorrent", "system-software-install", "org.kde.discover", "plasmadiscover"],
     "set-wallpaper": ["preferences-desktop-wallpaper", "preferences-desktop-desktop-wallpaper", "cs-backgrounds", "preferences-desktop-plasma"],
     "set-colors": ["preferences-desktop-color", "preferences-desktop-display-color", "cs-color", "kcolorchooser", "org.kde.kcolorchooser", "preferences-color"],
@@ -100,7 +107,8 @@ def parent_names(parent):
     return out
 
 
-def mapping(parent):
+def mapping(S, parent):
+    art = S.DIR / "art/icons"
     names = parent_names(parent)
     m = {}
     for ctx, rules in (("places", PLACES), ("mimes", MIMES), ("devices", DEVICES)):
@@ -130,46 +138,52 @@ def mapping(parent):
     m.update(base)
     for pic, ns in NAMED.items():
         for n in ns:
-            m[n] = pic
-    return {n: p for n, p in m.items() if (ART / f"{p}.png").is_file()}
+            # every skin's names: a running Dock still asks for the last skin's until Plasma restarts
+            for skin in SKIN_NAMES if n.startswith("SKIN-") else ("",):
+                m[n.replace("SKIN-", skin + "-")] = pic
+    return {n: p for n, p in m.items() if (art / f"{p}.png").is_file()}
 
 
-def source_hash():
+def source_hash(S):
+    art = S.DIR / "art/icons"
     h = hashlib.sha1()
-    for f in sorted(ART.glob("*.png")):
+    for f in sorted(art.glob("*.png")):
         h.update(f.name.encode()); h.update(f.read_bytes())
     h.update((HERE / "icons.py").read_bytes())
     return h.hexdigest()
 
 
-def build():
+def build(S):
     """(Re)builds both themes when the pictures or this file changed. Returns True if it did."""
-    want = source_hash()
-    done = all((ICONS / t / STAMP).is_file() and (ICONS / t / STAMP).read_text() == want for t in PARENTS)
+    art = S.DIR / "art/icons"
+    if not art.is_dir():
+        return False
+    want = source_hash(S)
+    done = all((ICONS / t / stamp(S)).is_file() and (ICONS / t / stamp(S)).read_text() == want for t in parents(S))
     if done:
         return False
-    for theme, parent in PARENTS.items():
+    for theme, parent in parents(S).items():
         root = ICONS / theme
         shutil.rmtree(root, ignore_errors=True)
         src = root / "_pictures"
         src.mkdir(parents=True)
-        pics = sorted({p.stem for p in ART.glob("*.png")})
+        pics = sorted({p.stem for p in art.glob("*.png")})
         for s in SIZES:
             d = src / str(s)
             d.mkdir()
             for p in pics:
-                subprocess.run(["magick", str(ART / f"{p}.png"), "-filter", "Lanczos", "-resize", f"{s}x{s}",
+                subprocess.run(["magick", str(art / f"{p}.png"), "-filter", "Lanczos", "-resize", f"{s}x{s}",
                                 "-unsharp", "0x0.6+0.6+0" if s <= 32 else "0x0", str(d / f"{p}.png")], check=True)
-        m = mapping(parent)
+        m = mapping(S, parent)
         dirs = []
         for s in SIZES:
-            d = root / f"storybook/{s}"
+            d = root / f"{S.NAME}/{s}"
             d.mkdir(parents=True)
-            dirs.append(f"storybook/{s}")
+            dirs.append(f"{S.NAME}/{s}")
             for name, pic in m.items():
                 (d / f"{name}.png").symlink_to(f"../../_pictures/{s}/{pic}.png")
         index = [
-            "[Icon Theme]", f"Name={theme}", "Comment=kali-looks Storybook: pastel storybook icons over macOS Tahoe's",
+            "[Icon Theme]", f"Name={theme}", f"Comment=kali-looks {S.TITLE}: {S.TITLE.lower()} icons over macOS Tahoe's",
             f"Inherits={parent},hicolor,breeze", "Example=folder", "DisplayDepth=32",
             "DesktopDefault=48", "DesktopSizes=16,22,32,48,64,96,128,256", "ToolbarDefault=22",
             "ToolbarSizes=16,22,32,48", "MainToolbarDefault=22", "MainToolbarSizes=16,22,32,48",
@@ -177,16 +191,16 @@ def build():
             "DialogDefault=32", "DialogSizes=16,22,32,48,64,128,256", "", f"Directories={','.join(dirs)}", "",
         ]
         for s in SIZES:
-            index += [f"[storybook/{s}]", f"Size={s}", "Type=Fixed", ""]
+            index += [f"[{S.NAME}/{s}]", f"Size={s}", "Type=Fixed", ""]
         (root / "index.theme").write_text("\n".join(index))
         subprocess.run(["gtk-update-icon-cache", "-f", "-q", str(root)], check=False,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        (root / STAMP).write_text(want)
+        (root / stamp(S)).write_text(want)
     return True
 
 
-def remove():
-    for theme in PARENTS:
+def remove(S):
+    for theme in parents(S):
         root = ICONS / theme
-        if (root / STAMP).is_file():
+        if (root / stamp(S)).is_file():
             shutil.rmtree(root, ignore_errors=True)

@@ -658,8 +658,8 @@ def kvantum(tree):
         solid_content(dst / (name + ".kvconfig"))
     chooser = kv / "kvantum.kvconfig"
     text = chooser.read_text() if chooser.exists() else ""
-    # (Storybook: its recolored copies of the same theme count too)
-    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Storybook)?(Dark)?$", text):
+    # (a skin's recolored copies of the same theme count too: Storybook, Adventure)
+    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Storybook|Adventure)?(Dark)?$", text):
         return
     kdeglobals = Path(tree) / "kdeglobals"
     scheme = re.search(r"(?m)^ColorScheme=(.*)$", kdeglobals.read_text()) if kdeglobals.exists() else None
@@ -1623,9 +1623,29 @@ def cursor_for_chromium():
     log("Mac cursors in Chrome and Electron apps too")
 
 
+def look_picker():
+    """Desktop Look (look-picker.py): plain macOS Tahoe, Storybook or Adventure Tale, from
+    Control Center → Look, Launchpad or `kali-looks-look-picker`."""
+    bin_ = HOME / ".local/bin/kali-looks-look-picker"
+    script = f'#!/bin/sh\n# kali-looks: Desktop Look\nexec python3 "{HERE / "look-picker.py"}" "$@"\n'
+    if not bin_.is_file() or bin_.read_text() != script:
+        bin_.parent.mkdir(parents=True, exist_ok=True)
+        bin_.write_text(script)
+        bin_.chmod(0o755)
+    app = HOME / ".local/share/applications/kali-looks-look-picker.desktop"
+    entry = ("[Desktop Entry]\nType=Application\nName=Desktop Look\n"
+             "Comment=Dress the Mac desktop: macOS Tahoe, Storybook or Adventure Tale\n"
+             f"Exec={bin_}\nIcon=preferences-desktop-theme\nCategories=Settings;DesktopSettings;\n"
+             "Keywords=theme;look;storybook;adventure;wallpaper;skin;\nStartupNotify=true\n")
+    if not app.is_file() or app.read_text() != entry:
+        app.parent.mkdir(parents=True, exist_ok=True)
+        app.write_text(entry)
+    subprocess.run([sys.executable, str(HERE / "patch-controlcenter-look.py")], check=False)
+
+
 def storybook(arg):
-    """The Storybook touch on top of the Mac look (storybook/; `looks storybook off`
-    turns it off). Never stops the session from starting."""
+    """The look's skin (storybook/storybook.py: Storybook, Adventure Tale or none; picked
+    in Desktop Look or with `looks skin`). Never stops the session from starting."""
     subprocess.run([sys.executable, str(HERE / "storybook/storybook.py"), str(arg)], check=False)
 
 
@@ -1680,6 +1700,7 @@ def main():
     spotlight(tree)
     finder_names(tree)
     subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "lockscreen.py"), tree])
+    look_picker()
     storybook(tree)
 
 

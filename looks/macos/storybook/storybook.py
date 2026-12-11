@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""kali-looks: the Storybook touch for the macOS Tahoe look.
+"""kali-looks skins for the macOS Tahoe look: Storybook, Adventure Tale, or plain Tahoe.
 
 Keeps everything Mac (menu bar, Dock, Launchpad, Control Center, window buttons) and
-dresses it in the storybook style: illustrated wallpapers with night versions for dark
-mode (a picnic meadow, Pip's lake, the cats' reading nook), storybook icons for folders,
-files, settings and the Dock (icons.py), cream title bars with pastel window buttons and
-cream popups (themes.py), cream-and-plum colors in every app with lavender selections,
-Fredoka window titles over Nunito text, a storybook Terminal, the lock screen and a
-start-up splash, Mochi the kitten (or Pip) on the desktop, and Mochi napping in an empty
-Reminders list.
-Art: pastel illustrations made with ChatGPT (see README.md).
+dresses it in a skin: illustrated wallpapers with night versions for dark mode, the
+skin's icons for folders, files, settings and the Dock (icons.py), its title bars,
+window buttons and popups (themes.py), its colors in every app, its fonts, a Terminal
+profile, the lock screen and a start-up splash, a friend on the desktop, and a picture
+in an empty Reminders list. Each skin is a folder next to this one with a skin.py
+(storybook/skin.py, adventure/skin.py) and its art.
 
   storybook.py <look config tree>   before a Tahoe session starts (Plasma not running)
-  storybook.py --live               once the session is up (puts Pip on the desktop)
-  storybook.py on | off | status    switch it in the running session
+  storybook.py --live               once the session is up (puts the friend on the desktop)
+  storybook.py use tahoe|storybook|adventure    switch in the running session
+  storybook.py on | off | status    (older names: on = storybook, off = tahoe)
 """
 import hashlib
+import importlib.util
 import json
 import re
 import shutil
@@ -25,15 +25,15 @@ from pathlib import Path
 
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
+MACOS = HERE.parent
 sys.path.insert(0, str(HERE))
 import icons as sb_icons    # noqa: E402
 import themes as sb_themes  # noqa: E402
-ART = HERE / "art"
 DATA = HOME / ".local/share/kali-looks"
-STATE = DATA / "storybook.json"          # what it changed, to put back on "off"
-OFF = DATA / "storybook-off"             # present = switched off
-SHARED_ART = DATA / "storybook"          # pictures other parts read (Reminders' empty Pip)
-FONTS = HOME / ".local/share/fonts/kali-looks-storybook"
+STATE = DATA / "storybook.json"          # what it changed, to put back (name kept from the first skin)
+CHOICE = DATA / "skin"                   # tahoe | storybook | adventure
+OFF = DATA / "storybook-off"             # older switch: present = plain Tahoe
+SHARED_ART = DATA / "storybook"          # pictures other parts read (Reminders' empty-list picture)
 SCHEMES = HOME / ".local/share/color-schemes"
 WALLPAPERS = HOME / ".local/share/wallpapers"
 LNF = HOME / ".local/share/plasma/look-and-feel"
@@ -41,35 +41,11 @@ PLASMOIDS = HOME / ".local/share/plasma/plasmoids"
 KONSOLE = HOME / ".local/share/konsole"
 SWITCH = HOME / ".local/bin/mac-tahoe-theme-switch"
 KVANTUM_SRC = DATA / "src/macos-tahoe/src/offline/kvantum/mac-tahoe-liquid-kde"
-WALLPAPER = "StorybookMeadow"           # the one it puts up; the others are in the wallpaper picker
-# package -> (day picture, night picture for dark mode, name)
-WALLPAPER_PACKS = {
-    "StorybookMeadow": ("meadow_day.jpg", "meadow_night.jpg", "Storybook: Picnic Meadow"),
-    "Storybook": ("day.jpg", "night.jpg", "Storybook: Pip's Lake"),
-    "StorybookNook": ("nook_day.jpg", "nook_night.jpg", "Storybook: Cats' Reading Nook"),
-    "StorybookSeaside": ("seaside_day.jpg", "seaside_night.jpg", "Storybook: Seaside Village"),
-    "StorybookMushroom": ("mushroom_day.jpg", "mushroom_night.jpg", "Storybook: Mushroom Glade"),
-    "StorybookBalloons": ("balloons_day.jpg", "balloons_night.jpg", "Storybook: Lavender Balloons"),
-    "StorybookWinter": ("winter_day.jpg", "winter_night.jpg", "Storybook: Snowy Pond"),
-    "StorybookIslands": ("islands_day.jpg", "islands_night.jpg", "Storybook: Sky Islands"),
-    "StorybookGarden": ("garden_day.jpg", "garden_night.jpg", "Storybook: Blossom Garden"),
-}
-WALL_RX = r"/wallpapers/Storybook[A-Za-z]*/?$"
 LAUNCHPAD = HOME / ".local/share/applications/org.kde.mac-tahoe-liquid-kde.apps.desktop"
 CHANGEICONS = "/usr/lib/x86_64-linux-gnu/libexec/plasma-changeicons"
-SPLASH = "org.kalilooks.storybook.splash"
-PIP = "org.kalilooks.storybook.pip"
-PIP_PLACED = ".kali-looks-pip-placed"
+SKINS = ("storybook", "adventure")
+CHOICES = ("tahoe",) + SKINS
 
-# Text: Nunito (SemiBold-ish 600 is Qt5 weight 63; Medium 500 is 57). Titles: Fredoka.
-FONT_KEYS = {
-    ("General", "font"): "Nunito,10,-1,5,57,0,0,0,0,0",
-    ("General", "menuFont"): "Nunito,10,-1,5,57,0,0,0,0,0",
-    ("General", "toolBarFont"): "Nunito,10,-1,5,57,0,0,0,0,0",
-    ("General", "taskbarFont"): "Nunito,10,-1,5,57,0,0,0,0,0",
-    ("General", "smallestReadableFont"): "Nunito,8,-1,5,57,0,0,0,0,0",
-    ("WM", "activeFont"): "Fredoka,11,-1,5,63,0,0,0,0,0",
-}
 # what the Tahoe look uses, if nothing was saved
 MAC_FONTS = {
     ("General", "font"): "SF Pro Text,10,-1,5,50,0,0,0,0,0",
@@ -80,81 +56,99 @@ MAC_FONTS = {
     ("WM", "activeFont"): "SF Pro Display,11,-1,5,63,0,0,0,0,0",
 }
 
-# Kvantum (draws every Qt app): Tahoe's own theme with storybook colors.
-# Light: cream paper, plum accent. Dark: dusky plum night.
-KV_LIGHT = {
-    "window.color": "#fbf3e6F2", "inactive.window.color": "#fbf3e6F2",
-    "base.color": "#fffbf4F5", "inactive.base.color": "#fffbf4F5",
-    "alt.base.color": "#fdf6ecF5", "inactive.alt.base.color": "#fdf6ecF5",
-    "button.color": "#fffbf4", "light.color": "#fffbf4", "mid.light.color": "#f3e8d8",
-    "dark.color": "#cdb9a0", "mid.color": "#eadcc8",
-    "highlight.color": "#6b4fa0", "inactive.highlight.color": "#6b4fa0",
-    "text.color": "#3b2a4a", "inactive.text.color": "#7a6488",
-    "window.text.color": "#3b2a4a", "inactive.window.text.color": "#7a6488",
-    "button.text.color": "#3b2a4a", "disabled.text.color": "#3b2a4a74",
-    "tooltip.base.color": "#fffbf4F2", "tooltip.text.color": "#3b2a4a",
-    "highlight.text.color": "#ffffff", "inactive.highlight.text.color": "#3b2a4a",
-    "link.color": "#6b4fa0", "link.visited.color": "#8a4a8a",
-}
-KV_DARK = {
-    "window.color": "#2a223aF0", "inactive.window.color": "#2a223aF0",
-    "base.color": "#2e2540F2", "inactive.base.color": "#2e2540F2",
-    "alt.base.color": "#3a2f4eF2", "inactive.alt.base.color": "#2e253fF2",
-    "button.color": "#5e4d78", "light.color": "#56466e", "mid.light.color": "#514267",
-    "dark.color": "#1f1829", "mid.color": "#3e3253",
-    "highlight.color": "#b79ce6", "inactive.highlight.color": "#b79ce6",
-    "text.color": "#f6ece2", "inactive.text.color": "#b8a8c4",
-    "window.text.color": "#f6ece2", "inactive.window.text.color": "#b8a8c4",
-    "button.text.color": "#f6ece2", "disabled.text.color": "#b8a8c4",
-    "tooltip.base.color": "#3a2f4eF0", "tooltip.text.color": "#f6ece2",
-    "highlight.text.color": "#221a30", "inactive.highlight.text.color": "#f6ece2",
-    "link.color": "#c9b4f0", "link.visited.color": "#e4aad2",
-}
-# the theme's pictures (buttons, checkboxes, sliders, tabs): Mac blue becomes plum
-SVG_LIGHT = {
-    "#0860f2": "#6b4fa0", "#195edc": "#6b4fa0", "#315bef": "#6b4fa0", "#3484e2": "#6b4fa0",
-    "#0852ce": "#5b4190", "#5294e2": "#8a6ebe", "#597bf2": "#8a6ebe", "#3daee9": "#8a6ebe",
-    "#f5f5f5": "#fbf3e6", "#f2f2f2": "#f6ebdc", "#f9f9f9": "#fdf6ec", "#f6f6f6": "#faf0e2",
-    "#f0f0f0": "#f5eadb", "#fefeff": "#fffbf4",
-}
-SVG_DARK = {
-    "#315bef": "#b79ce6", "#195edc": "#9d80d0", "#195dda": "#9d80d0", "#3776e8": "#b79ce6",
-    "#5294e2": "#c9b4f0", "#3daee9": "#c9b4f0", "#a0b4f8": "#b79ce6",
-    "#2a2a2a": "#2a223a", "#333333": "#3a2f4e", "#242424": "#241c32", "#252525": "#251d33",
-    "#4f4f4f": "#4d3f63", "#656565": "#5e4d78", "#3c3c3c": "#3e3253", "#202020": "#1f1829",
-    "#5a5a5a": "#56466e", "#555555": "#514267", "#707070": "#6c5a86", "#393939": "#3a2f4e",
-    "#2e2e2e": "#2e253f", "#dfdfdf": "#f0e4da", "#dedede": "#f6ece2",
-}
 
-# The Tahoe Shell's light/dark switcher names its colors and Kvantum themes itself;
-# these swaps make it pick the storybook ones (and back on "off").
-SWITCH_SWAPS = [
-    ('KVANTUM_THEME_LIGHT = "mac-tahoe-liquid-kde"', 'KVANTUM_THEME_LIGHT = "mac-tahoe-liquid-kdeStorybook"'),
-    ('KVANTUM_THEME_DARK = "mac-tahoe-liquid-kdeDark"', 'KVANTUM_THEME_DARK = "mac-tahoe-liquid-kdeStorybookDark"'),
-    ('"mac-tahoe-liquid-kdeFinder" + (', '"mac-tahoe-liquid-kdeStorybookFinder" + ('),
-    ('r"^mac-tahoe-liquid-kdeFinder(?:Dark)?=dolphin$"', 'r"^mac-tahoe-liquid-kdeStorybookFinder(?:Dark)?=dolphin$"'),
-    ('scheme, plasma = "MacTahoeLiquidKdeDark", "MacTahoeLiquidKde-Dark"',
-     'scheme, plasma = "StorybookDark", "StorybookLiquidKde-Dark"'),
-    ('scheme, plasma = "MacTahoeLiquidKdeLight", "MacTahoeLiquidKde-Light"',
-     'scheme, plasma = "StorybookLight", "StorybookLiquidKde-Light"'),
-    ('laf, icon, cursor = LAF_DARK, "MacTahoeLiquidKde-Icons-dark",',
-     'laf, icon, cursor = LAF_DARK, "Storybook-Icons-dark",'),
-    ('laf, icon, cursor = LAF_LIGHT, "MacTahoeLiquidKde-Icons",',
-     'laf, icon, cursor = LAF_LIGHT, "Storybook-Icons",'),
-    ('family = "MacGoldenGate" if window_control_style() == "glassy" else "MacTahoe"',
-     'family = "Storybook"'),
-    ('opposite = ("MacTahoeLiquidKdeLight" if mode == "dark"', 'opposite = ("StorybookLight" if mode == "dark"'),
-    ('else "MacTahoeLiquidKdeDark")', 'else "StorybookDark")'),
-    ('DEFAULT_WALLPAPER = "MacTahoe"', f'DEFAULT_WALLPAPER = "{WALLPAPER}"'),
-]
+# --- skins ------------------------------------------------------------------------------------
+_loaded = {}
+
+
+def load_skin(name):
+    if name not in _loaded:
+        spec = importlib.util.spec_from_file_location(f"kali_looks_skin_{name}", MACOS / name / "skin.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _loaded[name] = mod
+    return _loaded[name]
+
+
+S = load_skin("storybook")   # the skin the functions below work on (use())
+
+
+def use(name):
+    global S
+    S = load_skin(name)
+
+
+def chosen():
+    """What the person picked: tahoe, storybook or adventure."""
+    try:
+        v = CHOICE.read_text().strip()
+        if v in CHOICES:
+            return v
+    except OSError:
+        pass
+    return "tahoe" if OFF.exists() else "storybook"
+
+
+def choose(name):
+    DATA.mkdir(parents=True, exist_ok=True)
+    CHOICE.write_text(name + "\n")
+    if name == "tahoe":                   # look.sh and older parts read this
+        OFF.write_text("")
+    else:
+        OFF.unlink(missing_ok=True)
+
+
+# names every skin derives from its PREFIX
+def kv_name(finder=False, dark=False):
+    return f"mac-tahoe-liquid-kde{S.PREFIX}" + ("Finder" if finder else "") + ("Dark" if dark else "")
+
+
+def scheme_name(dark):
+    return f"{S.PREFIX}{'Dark' if dark else 'Light'}"
+
+
+def fonts_dir():
+    return HOME / f".local/share/fonts/kali-looks-{S.NAME}"
+
+
+def wall_rx():
+    return rf"/wallpapers/{S.PREFIX}[A-Za-z]*/?$"
+
+
+ANY_SKIN_WALL = r"/wallpapers/(Storybook|Adventure)[A-Za-z]*/?$"
+
+
+def wall_url():
+    return f"file://{WALLPAPERS / S.WALLPAPER}/"
+
+
+def switch_swaps():
+    """The Tahoe Shell's light/dark switcher names its colors and Kvantum themes itself;
+    these swaps make it pick the skin's (and back for plain Tahoe)."""
+    p = S.PREFIX
+    return [
+        ('KVANTUM_THEME_LIGHT = "mac-tahoe-liquid-kde"', f'KVANTUM_THEME_LIGHT = "mac-tahoe-liquid-kde{p}"'),
+        ('KVANTUM_THEME_DARK = "mac-tahoe-liquid-kdeDark"', f'KVANTUM_THEME_DARK = "mac-tahoe-liquid-kde{p}Dark"'),
+        ('"mac-tahoe-liquid-kdeFinder" + (', f'"mac-tahoe-liquid-kde{p}Finder" + ('),
+        ('r"^mac-tahoe-liquid-kdeFinder(?:Dark)?=dolphin$"', f'r"^mac-tahoe-liquid-kde{p}Finder(?:Dark)?=dolphin$"'),
+        ('scheme, plasma = "MacTahoeLiquidKdeDark", "MacTahoeLiquidKde-Dark"',
+         f'scheme, plasma = "{p}Dark", "{p}LiquidKde-Dark"'),
+        ('scheme, plasma = "MacTahoeLiquidKdeLight", "MacTahoeLiquidKde-Light"',
+         f'scheme, plasma = "{p}Light", "{p}LiquidKde-Light"'),
+        ('laf, icon, cursor = LAF_DARK, "MacTahoeLiquidKde-Icons-dark",',
+         f'laf, icon, cursor = LAF_DARK, "{p}-Icons-dark",'),
+        ('laf, icon, cursor = LAF_LIGHT, "MacTahoeLiquidKde-Icons",',
+         f'laf, icon, cursor = LAF_LIGHT, "{p}-Icons",'),
+        ('family = "MacGoldenGate" if window_control_style() == "glassy" else "MacTahoe"',
+         f'family = "{p}"'),
+        ('opposite = ("MacTahoeLiquidKdeLight" if mode == "dark"', f'opposite = ("{p}Light" if mode == "dark"'),
+        ('else "MacTahoeLiquidKdeDark")', f'else "{p}Dark")'),
+        ('DEFAULT_WALLPAPER = "MacTahoe"', f'DEFAULT_WALLPAPER = "{S.WALLPAPER}"'),
+    ]
 
 
 def log(msg):
-    print(f"storybook: {msg}", flush=True)
-
-
-def enabled():
-    return not OFF.exists()
+    print(f"{S.NAME}: {msg}", flush=True)
 
 
 def load_state():
@@ -208,18 +202,23 @@ def sync_tree(src, dst):
 
 
 # --- the files everything reads -----------------------------------------------------------
+REMINDERS_QML = PLASMOIDS / "org.kalilooks.widget.reminders/contents/ui/main.qml"
+REMINDER_COLORS = {"teal": '        teal: ["#2f6b5c", "#e0b25a"],     // Adventure Tale (looks/macos/adventure)\n'}
+
+
 def install_files():
     changed = []
-    for f in (HERE / "fonts").glob("*.ttf"):
-        if copy_if_changed(f, FONTS / f.name):
+    art = S.DIR / "art"
+    for f in [*(S.DIR / "fonts").glob("*.ttf"), *(S.DIR / "fonts").glob("*.txt")]:
+        if copy_if_changed(f, fonts_dir() / f.name) and f.suffix == ".ttf":
             changed.append("fonts")
     if "fonts" in changed:
-        subprocess.run(["fc-cache", "-f", str(FONTS)], check=False)
-    for f in HERE.glob("*.colors"):
+        subprocess.run(["fc-cache", "-f", str(fonts_dir())], check=False)
+    for f in S.DIR.glob("*.colors"):
         copy_if_changed(f, SCHEMES / f.name)
     # wallpaper packages: the day picture, and the night one in dark mode
-    for pack, (day, night, title) in WALLPAPER_PACKS.items():
-        if not (ART / day).is_file():
+    for pack, (day, night, title) in S.WALLPAPER_PACKS.items():
+        if not (art / day).is_file():
             continue
         wp = WALLPAPERS / pack
         meta = json.dumps({"KPlugin": {"Id": pack, "Name": title, "License": "CC-BY-SA-4.0",
@@ -227,39 +226,45 @@ def install_files():
         if not (wp / "metadata.json").is_file() or (wp / "metadata.json").read_text() != meta:
             wp.mkdir(parents=True, exist_ok=True)
             (wp / "metadata.json").write_text(meta)
-        copy_if_changed(ART / day, wp / "contents/images/1920x1080.jpg")
-        copy_if_changed(ART / night, wp / "contents/images_dark/1920x1080.jpg")
-        copy_if_changed(ART / day, wp / "contents/screenshot.jpg")
+        copy_if_changed(art / day, wp / "contents/images/1920x1080.jpg")
+        copy_if_changed(art / (night if (art / night).is_file() else day), wp / "contents/images_dark/1920x1080.jpg")
+        copy_if_changed(art / day, wp / "contents/screenshot.jpg")
     # start-up splash (a look-and-feel package holding only a splash)
-    splash = HERE / "splash"
-    tmp = DATA / "storybook-splash-build"
+    tmp = DATA / f"{S.NAME}-splash-build"
     shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(splash, tmp)
+    shutil.copytree(S.DIR / "splash", tmp)
     (tmp / "contents/splash/images").mkdir(parents=True, exist_ok=True)
-    for name in ("paper.jpg", "mochi-wave.png", "mochi-sleep.png", "mochi-tea.png", "mochi-lantern.png"):
-        shutil.copyfile(ART / name, tmp / "contents/splash/images" / name)
-    if sync_tree(tmp, LNF / SPLASH):
+    for name in S.SPLASH_PICS:
+        if (art / name).is_file():
+            shutil.copyfile(art / name, tmp / "contents/splash/images" / name)
+    if sync_tree(tmp, LNF / S.SPLASH_ID):
         changed.append("splash")
     shutil.rmtree(tmp, ignore_errors=True)
-    # Pip, the desktop widget
-    tmp = DATA / "storybook-pip-build"
+    # the friend on the desktop
+    tmp = DATA / f"{S.NAME}-friend-build"
     shutil.rmtree(tmp, ignore_errors=True)
-    shutil.copytree(HERE / "pip", tmp)
+    shutil.copytree(S.DIR / S.FRIEND_DIR, tmp)
     (tmp / "contents/images").mkdir(parents=True, exist_ok=True)
-    for f in [*ART.glob("pip-*.png"), *ART.glob("mochi-*.png")]:
+    pics = [f for g in S.FRIEND_PICS for f in art.glob(g)]
+    for f in pics:
         shutil.copyfile(f, tmp / "contents/images" / f.name)
-    if sync_tree(tmp, PLASMOIDS / PIP):
-        changed.append("pip")
+    if sync_tree(tmp, PLASMOIDS / S.FRIEND_ID):
+        changed.append("desktop friend")
     shutil.rmtree(tmp, ignore_errors=True)
-    # pictures the Reminders widget looks for
-    for f in [*ART.glob("pip-*.png"), *ART.glob("mochi-*.png")]:
-        copy_if_changed(f, SHARED_ART / f.name)
+    # the picture the Reminders widget shows in an empty list (it looks for this one name)
+    if (art / S.EMPTY_LIST_PIC).is_file():
+        copy_if_changed(art / S.EMPTY_LIST_PIC, SHARED_ART / "mochi-sleep.png")
+    # ... and the list color this skin tints it with
+    if REMINDERS_QML.is_file() and S.REMINDERS_COLOR in REMINDER_COLORS:
+        q = REMINDERS_QML.read_text()
+        if f"{S.REMINDERS_COLOR}: [" not in q and "        plum: [" in q:
+            REMINDERS_QML.write_text(q.replace("        plum: [", REMINDER_COLORS[S.REMINDERS_COLOR] + "        plum: [", 1))
     # Terminal
-    for f in (HERE / "konsole").iterdir():
+    for f in (S.DIR / "konsole").iterdir():
         copy_if_changed(f, KONSOLE / f.name)
-    if sb_icons.build():
+    if sb_icons.build(S):
         changed.append("icons")
-    changed += sb_themes.build()
+    changed += sb_themes.build(S)
     if changed:
         log("installed " + ", ".join(dict.fromkeys(changed)))
 
@@ -268,7 +273,7 @@ def remove_files():
     shutil.rmtree(SHARED_ART, ignore_errors=True)   # Reminders goes back to "No Reminders"
 
 
-# --- Kvantum: the storybook copies of Tahoe's Qt theme ----------------------------------------
+# --- Kvantum: the skin's copies of Tahoe's Qt theme ----------------------------------------
 def recolor_kvconfig(text, colors):
     out, in_colors = [], False
     for line in text.splitlines():
@@ -282,25 +287,6 @@ def recolor_kvconfig(text, colors):
     return "\n".join(out) + "\n"
 
 
-# Tahoe's theme draws most surfaces as black or white at low opacity (grey glass).
-# Storybook: the black tints become plum (so selections, hovers, buttons, fields and
-# tabs turn lavender), the whites cream, and windows and menus become nearly opaque paper.
-SVG_TINTS = {
-    "light": [("fill:#000000", "fill:#5b3f96"), ("stop-color:#000000", "stop-color:#3b2763"),
-              ("fill:#ffffff", "fill:#fffaf2"),
-              ("fill:#ffffff;opacity:0.75", "fill:#fbf3e6;opacity:0.96"),
-              ("fill:#fffaf2;opacity:0.75", "fill:#fbf3e6;opacity:0.96"),
-              ("opacity:.55;fill:#fffaf2", "opacity:.97;fill:#fffaf2"),
-              ("opacity:.55;display:inline;fill:#fffaf2", "opacity:.97;display:inline;fill:#fffaf2")],
-    "dark": [("fill:#ffffff", "fill:#e7dbf7"), ("fill:#000000", "fill:#140c20"),
-             ("stop-color:#000000", "stop-color:#140c20")],
-}
-TEXT_SWAPS = {
-    "light": {"#333333": "#3b2a4a", "#242424": "#3b2763", "#666666": "#7a6488", "#343434": "#3b2763"},
-    "dark": {"#dedede": "#f6ece2", "#bfbfbf": "#b8a8c4"},
-}
-
-
 def recolor_svg(text, swaps, tints=()):
     for old, new in swaps.items():
         text = re.sub(re.escape(old), new, text, flags=re.I)
@@ -312,12 +298,12 @@ def recolor_svg(text, swaps, tints=()):
 def kvantum(tree):
     kv = Path(tree) / "Kvantum"
     made = 0
-    # (storybook name, source dir, source name, colors, svg swaps)
+    # (skin name, source dir, source name, colors, svg swaps)
     for name, src_dir, src_name, colors, swaps in (
-        ("mac-tahoe-liquid-kdeStorybook", KVANTUM_SRC, "mac-tahoe-liquid-kde", KV_LIGHT, SVG_LIGHT),
-        ("mac-tahoe-liquid-kdeStorybookDark", KVANTUM_SRC, "mac-tahoe-liquid-kdeDark", KV_DARK, SVG_DARK),
-        ("mac-tahoe-liquid-kdeStorybookFinder", kv / "mac-tahoe-liquid-kdeFinder", "mac-tahoe-liquid-kdeFinder", KV_LIGHT, SVG_LIGHT),
-        ("mac-tahoe-liquid-kdeStorybookFinderDark", kv / "mac-tahoe-liquid-kdeFinderDark", "mac-tahoe-liquid-kdeFinderDark", KV_DARK, SVG_DARK),
+        (kv_name(), KVANTUM_SRC, "mac-tahoe-liquid-kde", S.KV_LIGHT, S.SVG_LIGHT),
+        (kv_name(dark=True), KVANTUM_SRC, "mac-tahoe-liquid-kdeDark", S.KV_DARK, S.SVG_DARK),
+        (kv_name(finder=True), kv / "mac-tahoe-liquid-kdeFinder", "mac-tahoe-liquid-kdeFinder", S.KV_LIGHT, S.SVG_LIGHT),
+        (kv_name(True, True), kv / "mac-tahoe-liquid-kdeFinderDark", "mac-tahoe-liquid-kdeFinderDark", S.KV_DARK, S.SVG_DARK),
     ):
         cfg, svg = src_dir / (src_name + ".kvconfig"), src_dir / (src_name + ".svg")
         if not (cfg.is_file() and svg.is_file()):
@@ -326,29 +312,29 @@ def kvantum(tree):
         dst.mkdir(parents=True, exist_ok=True)
         mode = "dark" if name.endswith("Dark") else "light"
         new_cfg = recolor_kvconfig(cfg.read_text(), colors)
-        for a, b in TEXT_SWAPS[mode].items():
+        for a, b in S.TEXT_SWAPS[mode].items():
             new_cfg = re.sub(re.escape(a), b, new_cfg, flags=re.I)
         new_cfg = new_cfg.replace("text.shadow=true", "text.shadow=false")
-        new_svg = recolor_svg(svg.read_text(), swaps, SVG_TINTS[mode])
+        new_svg = recolor_svg(svg.read_text(), swaps, S.SVG_TINTS[mode])
         for path, text in ((dst / (name + ".kvconfig"), new_cfg), (dst / (name + ".svg"), new_svg)):
             if not path.exists() or path.read_text() != text:
                 path.write_text(text)
                 made += 1
     if made:
-        log("Kvantum: storybook themes built")
+        log("Kvantum: themes built")
 
 
 def kvantum_choose(tree, on, dark):
     chooser = Path(tree) / "Kvantum/kvantum.kvconfig"
     if not chooser.exists():
         return
-    base = "mac-tahoe-liquid-kdeStorybook" if on else "mac-tahoe-liquid-kde"
-    finder = "mac-tahoe-liquid-kdeStorybookFinder" if on else "mac-tahoe-liquid-kdeFinder"
+    base = kv_name() if on else "mac-tahoe-liquid-kde"
+    finder = kv_name(finder=True) if on else "mac-tahoe-liquid-kdeFinder"
     theme = base + ("Dark" if dark else "")
     text = chooser.read_text()
     text = re.sub(r"(?m)^theme=.*$", f"theme={theme}", text) if re.search(r"(?m)^theme=", text) \
         else text.replace("[General]", f"[General]\ntheme={theme}", 1)
-    text = re.sub(r"(?m)^mac-tahoe-liquid-kde(Storybook)?Finder(Dark)?=dolphin$",
+    text = re.sub(r"(?m)^mac-tahoe-liquid-kde(Storybook|Adventure)?Finder(Dark)?=dolphin$",
                   f"{finder}{'Dark' if dark else ''}=dolphin", text)
     if chooser.read_text() != text:
         chooser.write_text(text)
@@ -385,7 +371,7 @@ def apply_scheme_offline(tree, name):
 def fonts(tree, on, st):
     kg = Path(tree) / "kdeglobals"
     saved = st.setdefault("fonts", {})
-    for (group, key), value in FONT_KEYS.items():
+    for (group, key), value in S.FONT_KEYS.items():
         cur = kread(kg, group, key)
         if on:
             if cur != value:
@@ -401,6 +387,7 @@ def fonts(tree, on, st):
 
 # --- the Tahoe Shell's light/dark switcher ---------------------------------------------------
 def patch_switch(on):
+    """Back to Tahoe's own names for every skin first, then (on) the current skin's."""
     if not SWITCH.is_file():
         return False
     text = SWITCH.read_text()
@@ -409,22 +396,27 @@ def patch_switch(on):
                        'scheme, plasma = "MacTahoeLiquidKdeDark", "MacTahoeLiquidKde-Dark"')
     new = new.replace('scheme, plasma = "StorybookLight", "MacTahoeLiquidKde-Light"',
                       'scheme, plasma = "MacTahoeLiquidKdeLight", "MacTahoeLiquidKde-Light"')
-    new = re.sub(r'DEFAULT_WALLPAPER = "Storybook[A-Za-z]*"', 'DEFAULT_WALLPAPER = "MacTahoe"', new)
-    for mac, story in SWITCH_SWAPS:
-        new = new.replace(mac, story) if on else new.replace(story, mac)
+    new = re.sub(r'DEFAULT_WALLPAPER = "(Storybook|Adventure)[A-Za-z]*"', 'DEFAULT_WALLPAPER = "MacTahoe"', new)
+    keep = S
+    for name in SKINS:
+        use(name)
+        for mac, skin in switch_swaps():
+            if not skin.startswith("DEFAULT_WALLPAPER"):
+                new = new.replace(skin, mac)
+    use(keep.NAME)
+    if on:
+        for mac, skin in switch_swaps():
+            new = new.replace(mac, skin)
     if new != text:
         SWITCH.write_text(new)
-        log("light/dark switch " + ("follows the storybook colors" if on else "back to Mac colors"))
+        log("light/dark switch " + (f"follows the {S.TITLE} colors" if on else "back to Mac colors"))
         return True
     return False
 
 
 # --- wallpaper, lock screen, splash, Terminal -------------------------------------------------
-WALL_URL = f"file://{WALLPAPERS / WALLPAPER}/"
-
-
 def is_ours(url):
-    return bool(re.search(WALL_RX, url or ""))
+    return bool(re.search(ANY_SKIN_WALL, url or ""))
 
 
 def _wallpaper_lines(rc):
@@ -450,27 +442,28 @@ def set_wallpaper_images(rc, url, only=None):
 
 
 def wallpaper_files(tree, on, st):
-    """Before Plasma starts: every desktop and the lock screen get the storybook picture
+    """Before Plasma starts: every desktop and the lock screen get the skin's picture
     the first time (one you pick yourself afterwards stays), and get back what they
-    had on "off"."""
+    had for plain Tahoe."""
     tree = Path(tree)
     rc = tree / "plasma-org.kde.plasma.desktop-appletsrc"
     lock = tree / "kscreenlockerrc"
     if on and not st.get("wallpaper_done"):
         if rc.exists():
-            olds = wallpaper_images(rc)
+            olds = [u for u in wallpaper_images(rc) if not is_ours(u)]
             if olds:
                 st["wallpaper"] = olds[0]
-            set_wallpaper_images(rc, WALL_URL)
-        st["lock"] = kread(lock, "Greeter][Wallpaper][org.kde.image][General", "Image")
+            set_wallpaper_images(rc, wall_url())
+        old_lock = kread(lock, "Greeter][Wallpaper][org.kde.image][General", "Image")
+        st["lock"] = "" if is_ours(old_lock) else old_lock
         kwrite(lock, "Greeter", "WallpaperPlugin", "org.kde.image")
-        kwrite(lock, "Greeter][Wallpaper][org.kde.image][General", "Image", WALL_URL)
+        kwrite(lock, "Greeter][Wallpaper][org.kde.image][General", "Image", wall_url())
         st["wallpaper_done"] = True
-        log("wallpaper and lock screen: storybook")
+        log(f"wallpaper and lock screen: {S.TITLE}")
     elif not on and st.get("wallpaper_done"):
         old = st.get("wallpaper") or "file://" + str(WALLPAPERS / "MacTahoe") + "/"
         if rc.exists():
-            set_wallpaper_images(rc, old, only=WALL_RX)
+            set_wallpaper_images(rc, old, only=ANY_SKIN_WALL)
         if is_ours(kread(lock, "Greeter][Wallpaper][org.kde.image][General", "Image")):
             kwrite(lock, "Greeter][Wallpaper][org.kde.image][General", "Image",
                    st.get("lock") or str(WALLPAPERS / "MacTahoe") + "/")
@@ -482,12 +475,9 @@ def look_themes(tree, on, dark):
     """Icons, title bars and Plasma style (the Tahoe switcher writes the same keys)."""
     v = "Dark" if dark else "Light"
     tree = Path(tree)
-    if on:
-        icon, deco, plasma = ("Storybook-Icons-dark" if dark else "Storybook-Icons",
-                              f"StorybookLiquidKde-{v}", f"StorybookLiquidKde-{v}")
-    else:
-        icon, deco, plasma = ("MacTahoeLiquidKde-Icons-dark" if dark else "MacTahoeLiquidKde-Icons",
-                              f"MacTahoeLiquidKde-{v}", f"MacTahoeLiquidKde-{v}")
+    p = S.PREFIX if on else "MacTahoeLiquidKde"
+    icon = (f"{S.PREFIX}-Icons" if on else "MacTahoeLiquidKde-Icons") + ("-dark" if dark else "")
+    deco = plasma = f"{p}LiquidKde-{v}" if on else f"MacTahoeLiquidKde-{v}"
     kwrite(tree / "kdeglobals", "Icons", "Theme", icon)
     kwrite(tree / "kwinrc", "org.kde.kdecoration2", "library", "org.kde.kwin.aurorae")
     kwrite(tree / "kwinrc", "org.kde.kdecoration2", "theme", f"__aurorae__svg__{deco}")
@@ -495,79 +485,79 @@ def look_themes(tree, on, dark):
     return icon, plasma
 
 
-# The Dock draws Finder, Settings, Notes, Photos, Music, Calendar, Mail, Store and Video
-# from its own bundled pictures, not the icon theme: those get storybook ones too.
+# An older Storybook drew its pictures into the Dock's own role icons; this only puts
+# Tahoe's back if any are still there.
 DOCK_ICONS = PLASMOIDS / "org.kde.mac.tahoe.liquid.taskmanager/contents/icons"
 DOCK_BACKUP = DATA / "storybook-dock-icons"
-DOCK_ROLES = {"files": "app-finder", "settings": "app-settings", "notes": "app-notes",
-              "photos": "role-photos", "music": "role-music", "calendar": "role-calendar",
-              "mail": "role-mail", "store": "role-store", "video": "role-video"}
+DOCK_ROLES = ("files", "settings", "notes", "photos", "music", "calendar", "mail", "store", "video")
 OURS = "<!-- kali-looks storybook -->"
 
 
-def dock_icons(on):
-    import base64
+def dock_icons_restore():
     changed = 0
     for variant in ("light", "dark"):
-        for role, pic in DOCK_ROLES.items():
+        for role in DOCK_ROLES:
             f = DOCK_ICONS / variant / f"{role}.svg"
-            src = HERE / "art/icons" / f"{pic}.png"
-            if not f.is_file():
-                continue
-            text = f.read_text(errors="replace")
-            mine = OURS in text
             back = DOCK_BACKUP / variant / f"{role}.svg"
-            if on and src.is_file():
-                if not mine:
-                    back.parent.mkdir(parents=True, exist_ok=True)
-                    back.write_text(text)
-                orig = text if not mine else back.read_text()
-                m = re.search(r'viewBox="([^"]+)"', orig)
-                vb = m.group(1) if m else "0 0 256 256"
-                x, y, w, h = (float(v) for v in vb.replace(",", " ").split())
-                pw = re.search(r'<svg[^>]*?\swidth="([^"]+)"', orig)
-                ph = re.search(r'<svg[^>]*?\sheight="([^"]+)"', orig)
-                b64 = base64.b64encode(src.read_bytes()).decode()
-                svg = (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-                       f'width="{pw.group(1) if pw else 256}" height="{ph.group(1) if ph else 256}" viewBox="{vb}">{OURS}'
-                       f'<image x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" '
-                       f'xlink:href="data:image/png;base64,{b64}" href="data:image/png;base64,{b64}"/></svg>\n')
-                if text != svg:
-                    f.write_text(svg)
-                    changed += 1
-            elif not on and mine and back.is_file():
+            if f.is_file() and OURS in f.read_text(errors="replace") and back.is_file():
                 f.write_text(back.read_text())
                 changed += 1
     if changed:
-        log(f"Dock pictures: {'storybook' if on else 'Mac'} ({changed})")
+        log(f"Dock pictures: Mac ({changed})")
 
 
 # Tahoe's menu bar, status menus, Control Center and notifications (the controlcenter
 # widget), Launchpad and kali-looks' menu bar extras name SF Pro and Mac blue in their
-# QML. Storybook: Nunito text, Fredoka for big numbers, plum instead of blue, and
-# cream Control Center tiles instead of 18% white glass. Originals are kept to put back.
+# QML. A skin swaps in its fonts and accent, and its Control Center tile color.
+# Originals are kept to put back.
 QML_PLASMOIDS = ("org.kde.mac-tahoe-liquid-kde.controlcenter", "org.kde.mac-tahoe-liquid-kde.launcher",
                  "org.kde.mac.tahoe.liquid.taskmanager",
                  "org.kalilooks.tahoe.claudeusage", "org.kalilooks.tahoe.focustimer",
                  "org.kalilooks.tahoe.inputmenu")
-QML_SWAPS = [
-    ('"SF Pro Text"', '"Nunito"'), ('"SF Pro Display"', '"Fredoka"'),
-    ("#008aff", "#6b4fa0"), ("#0a84ff", "#8a6ebe"),
-    # the Dock's Finder, Settings, Notes, Photos... pictures are built into its binary;
-    # ask the icon theme for the storybook ones instead (icons.py names them)
-    ("|| backend.dockRoleIcon(dockRole, darkDockIcons))",
-     '|| (["files", "settings", "notes", "photos", "music", "calendar", "mail", "store", "video"]'
-     '.indexOf(dockRole) >= 0 ? "storybook-dock-" + dockRole : backend.dockRoleIcon(dockRole, darkDockIcons)))'),
-    # Launchpad's Dock button
-    ("readonly property var dockButtonIcon: Plasmoid.icon", 'readonly property var dockButtonIcon: "storybook-launchpad"'),
-    ("color: tile.lightMode ? Qt.rgba(1, 1, 1, glassSettings.lightOpacity >= 0 ? glassSettings.lightOpacity : tile.lightFallback)",
-     "color: tile.lightMode ? Qt.rgba(1, 0.975, 0.94, Math.max(0.7, glassSettings.lightOpacity >= 0 ? glassSettings.lightOpacity : tile.lightFallback))"),
-]
 QML_BACKUP = DATA / "storybook-qml"
+
+
+def qml_swaps(skin=None):
+    s = skin or S
+    n = s.NAME
+    return [
+        ('"SF Pro Text"', f'"{s.BODY_FONT}"'), ('"SF Pro Display"', f'"{s.TITLE_FONT}"'),
+        *s.QML_ACCENTS,
+        # the Dock's Finder, Settings, Notes, Photos... pictures are built into its binary;
+        # ask the icon theme for the skin's instead (icons.py names them)
+        ("|| backend.dockRoleIcon(dockRole, darkDockIcons))",
+         '|| (["files", "settings", "notes", "photos", "music", "calendar", "mail", "store", "video"]'
+         f'.indexOf(dockRole) >= 0 ? "{n}-dock-" + dockRole : backend.dockRoleIcon(dockRole, darkDockIcons)))'),
+        # Launchpad's Dock button
+        ("readonly property var dockButtonIcon: Plasmoid.icon", f'readonly property var dockButtonIcon: "{n}-launchpad"'),
+        ("color: tile.lightMode ? Qt.rgba(1, 1, 1, glassSettings.lightOpacity >= 0 ? glassSettings.lightOpacity : tile.lightFallback)",
+         f"color: tile.lightMode ? Qt.rgba({s.TILE_LIGHT_RGB}, Math.max(0.7, glassSettings.lightOpacity >= 0 ? glassSettings.lightOpacity : tile.lightFallback))"),
+    ]
+
+
+def _swapped(text, swaps):
+    for a, b in swaps:
+        text = text.replace(a, b)
+    return text
+
+
+def _unskinned(text):
+    """text with every skin's swaps taken back out (for a file something else changed
+    after a skin dressed it, so the saved copy is out of date)."""
+    for name in SKINS:
+        for a, b in reversed(qml_swaps(load_skin(name))):
+            if a != b:
+                text = text.replace(b, a)
+    return text
+
+
+def _sha(text):
+    return hashlib.sha1(text.encode()).hexdigest()
 
 
 def qml_touch(on, st):
     done = st.setdefault("qml", {})
+    swaps = qml_swaps()
     n = 0
     for pid in QML_PLASMOIDS:
         root = PLASMOIDS / pid
@@ -575,34 +565,41 @@ def qml_touch(on, st):
             key = str(f.relative_to(PLASMOIDS))
             text = f.read_text(errors="replace")
             back = QML_BACKUP / key
+            # the plain version: the saved copy while the file is exactly what a skin
+            # made, otherwise the file with any skin's swaps taken out
+            if key in done and _sha(text) == done[key] and back.is_file():
+                plain = back.read_text(errors="replace")
+            else:
+                plain = _unskinned(text)
             if on:
-                if key in done and hashlib.sha1(text.encode()).hexdigest() == done[key]:
-                    continue                      # still ours
-                new = text
-                for a, b in QML_SWAPS:
-                    new = new.replace(a, b)
-                if new == text:
+                new = _swapped(plain, swaps)
+                if new == plain:
+                    if plain != text:
+                        f.write_text(plain)
+                        n += 1
                     done.pop(key, None)
                     continue
+                if new != text:
+                    f.write_text(new)
+                    n += 1
                 back.parent.mkdir(parents=True, exist_ok=True)
-                back.write_text(text)             # the current (Tahoe / kali-looks) version
-                f.write_text(new)
-                done[key] = hashlib.sha1(new.encode()).hexdigest()
-                n += 1
-            elif key in done:
-                if back.is_file() and hashlib.sha1(text.encode()).hexdigest() == done[key]:
-                    f.write_text(back.read_text())
+                if not back.is_file() or back.read_text(errors="replace") != plain:
+                    back.write_text(plain)
+                done[key] = _sha(new)
+            else:
+                if plain != text:
+                    f.write_text(plain)
                     n += 1
                 done.pop(key, None)
     if not on:
         st.pop("qml", None)
     if n:
-        log(f"menu bar and Control Center: {'storybook' if on else 'Mac'} ({n} files)")
+        log(f"menu bar and Control Center: {S.TITLE if on else 'Mac'} ({n} files)")
 
 
 # The Tahoe Dock (compiled; its QML is inside its plugin) draws Finder, Settings, Photos...
 # with built-in Mac pictures while "macOSDockIcons" is on. Off, it uses the icon theme:
-# the storybook icons.
+# the skin's icons.
 def dock_mac_icons_file(tree, on, st):
     rc = Path(tree) / "plasma-org.kde.plasma.desktop-appletsrc"
     if not rc.exists():
@@ -631,17 +628,20 @@ def dock_mac_icons_live(on, st):
 
 
 def launchpad(on, st):
-    """The Dock's Launchpad gets the storybook grid tile (the file is this look's own)."""
+    """The Dock's Launchpad gets the skin's grid tile (the file is this look's own)."""
     f = LAUNCHPAD
     if not f.exists():
         return
     text = f.read_text()
     m = re.search(r"(?m)^Icon=(.*)$", text)
     cur = m.group(1) if m else ""
-    if on and cur != "storybook-launchpad":
-        st["launchpad_icon"] = cur
-        f.write_text(re.sub(r"(?m)^Icon=.*$", "Icon=storybook-launchpad", text))
-    elif not on and cur == "storybook-launchpad":
+    mine = f"{S.NAME}-launchpad"
+    skin_icons = [f"{n}-launchpad" for n in SKINS]
+    if on and cur != mine:
+        if cur not in skin_icons:
+            st["launchpad_icon"] = cur
+        f.write_text(re.sub(r"(?m)^Icon=.*$", f"Icon={mine}", text))
+    elif not on and cur in skin_icons:
         f.write_text(re.sub(r"(?m)^Icon=.*$", "Icon=" + (st.pop("launchpad_icon", "") or "view-app-grid"), text))
 
 
@@ -649,16 +649,16 @@ def splash(tree, on):
     rc = Path(tree) / "ksplashrc"
     if on:
         kwrite(rc, "KSplash", "Engine", "KSplashQML")
-        kwrite(rc, "KSplash", "Theme", SPLASH)
-    elif kread(rc, "KSplash", "Theme") == SPLASH:
+        kwrite(rc, "KSplash", "Theme", S.SPLASH_ID)
+    elif kread(rc, "KSplash", "Theme") in [load_skin(n).SPLASH_ID for n in SKINS]:
         kwrite(rc, "KSplash", "Theme")
 
 
 def terminal(tree, on):
     rc = Path(tree) / "konsolerc"
     if on:
-        kwrite(rc, "Desktop Entry", "DefaultProfile", "Storybook.profile")
-    elif kread(rc, "Desktop Entry", "DefaultProfile") == "Storybook.profile":
+        kwrite(rc, "Desktop Entry", "DefaultProfile", f"{S.PREFIX}.profile")
+    elif kread(rc, "Desktop Entry", "DefaultProfile") in [f"{load_skin(n).PREFIX}.profile" for n in SKINS]:
         kwrite(rc, "Desktop Entry", "DefaultProfile")
 
 
@@ -676,20 +676,20 @@ def plasma_js(js):
     return r.stdout.strip()
 
 
-PLACE_PIP = """(function () {
-    if (knownWidgetTypes.indexOf("PIP") < 0) { print("not ready"); return; }
+PLACE_FRIEND = """(function () {
+    if (knownWidgetTypes.indexOf("FRIEND") < 0) { print("not ready"); return; }
     const desk = Array.from(desktops()).find(d => d.screen === 0);
     if (!desk) { print("not ready"); return; }
-    if (desk.widgets().some(w => w.type === "PIP")) { print("there"); return; }
+    if (desk.widgets().some(w => w.type === "FRIEND")) { print("there"); return; }
     const g = screenGeometry(0);
     // bottom left, clear of the Dock in the middle
-    desk.addWidget("PIP", 56, g.height - 300, 170, 200);
+    desk.addWidget("FRIEND", 56, g.height - 300, 170, 200);
     print("placed");
-})();""".replace("PIP", PIP)
+})();"""
 
-REMOVE_PIP = """desktops().forEach(function (d) {
-    d.widgets().forEach(function (w) { if (w.type === "PIP") w.remove(); });
-});""".replace("PIP", PIP)
+REMOVE_FRIENDS = """desktops().forEach(function (d) {
+    d.widgets().forEach(function (w) { if (IDS.indexOf(w.type) >= 0) w.remove(); });
+});"""
 
 TINT_JS = """desktops().forEach(function (d) {
     d.widgets().forEach(function (w) {
@@ -701,7 +701,7 @@ TINT_JS = """desktops().forEach(function (d) {
 
 
 def tint_reminders(on):
-    a, b = ("blue", "plum") if on else ("plum", "blue")
+    a, b = ("blue", S.REMINDERS_COLOR) if on else (S.REMINDERS_COLOR, "blue")
     plasma_js(TINT_JS.replace("FROM", a).replace("TO", b))
 
 
@@ -713,19 +713,29 @@ WALL_JS = """desktops().forEach(function (d) {
 });"""
 
 
-def place_pip():
+def friend_mark():
+    # Storybook's marker kept its first name
+    return ".kali-looks-pip-placed" if S.NAME == "storybook" else f".kali-looks-{S.NAME}-friend-placed"
+
+
+def place_friend():
     tree = (HOME / ".config").resolve()
-    mark = tree / PIP_PLACED
-    if mark.exists() or not (PLASMOIDS / PIP).is_dir():
+    mark = tree / friend_mark()
+    if mark.exists() or not (PLASMOIDS / S.FRIEND_ID).is_dir():
         return
     import time
     for _ in range(40):
-        out = plasma_js(PLACE_PIP)
+        out = plasma_js(PLACE_FRIEND.replace("FRIEND", S.FRIEND_ID))
         if out in ("placed", "there"):
             mark.write_text("")
-            log("Pip is on the desktop")
+            log("the desktop friend is on the desktop")
             return
         time.sleep(1.5)
+
+
+def remove_friends():
+    ids = json.dumps([load_skin(n).FRIEND_ID for n in SKINS])
+    plasma_js(REMOVE_FRIENDS.replace("IDS", ids))
 
 
 def live_tree():
@@ -734,21 +744,23 @@ def live_tree():
     return Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config").resolve()
 
 
-def apply_live(on):
+def apply_live(on, quick=False):
+    """Puts the current skin on (or takes it off) in the running session. quick: another
+    skin goes on right after, so the colors and themes it would apply are left to that."""
     tree = live_tree()
     st = load_state()
     dark = is_dark(tree)
-    # remember the wallpapers first: the Tahoe switcher below may already put Pip's lake up
+    # remember the wallpapers first: the Tahoe switcher below may already put the skin's up
     if on and not st.get("wallpaper_done"):
         rc = tree / "plasma-org.kde.plasma.desktop-appletsrc"
-        olds = wallpaper_images(rc) if rc.exists() else []
+        olds = [u for u in (wallpaper_images(rc) if rc.exists() else []) if not is_ours(u)]
         st["wallpaper"] = olds[0] if olds else ""
-        st["lock"] = kread(tree / "kscreenlockerrc", "Greeter][Wallpaper][org.kde.image][General", "Image")
+        lock = kread(tree / "kscreenlockerrc", "Greeter][Wallpaper][org.kde.image][General", "Image")
+        st["lock"] = "" if is_ours(lock) else lock
         st["wallpaper_done"] = True
         save_state(st)
     if on:
         install_files()
-    if on:
         kvantum(tree)
     patch_switch(on)
     fonts(tree, on, st)
@@ -756,91 +768,136 @@ def apply_live(on):
     terminal(tree, on)
     icon, plasma = look_themes(tree, on, dark)
     launchpad(on, st)
-    dock_icons(False)
+    dock_icons_restore()
     qml_touch(on, st)
-    # colors and Kvantum, live, through the Tahoe switcher (it now names the right ones)
-    mode = "dark" if dark else "light"
-    if SWITCH.is_file():
-        subprocess.run([sys.executable, str(SWITCH), mode], check=False,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-    else:
-        name = ("StorybookDark" if dark else "StorybookLight") if on else \
-               ("MacTahoeLiquidKdeDark" if dark else "MacTahoeLiquidKdeLight")
-        subprocess.run(["plasma-apply-colorscheme", name], check=False)
-    kvantum_choose(tree, on, dark)
-    if Path(CHANGEICONS).exists():
-        subprocess.run([CHANGEICONS, icon], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(["plasma-apply-desktoptheme", plasma], check=False,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # fonts reach running apps
-    subprocess.run(["dbus-send", "--session", "--type=signal", "/KGlobalSettings",
-                    "org.kde.KGlobalSettings.notifyChange", "int32:1", "int32:0"], check=False)
-    # wallpaper on every screen, and the lock screen
+    if not quick:
+        # colors and Kvantum, live, through the Tahoe switcher (it now names the right ones)
+        mode = "dark" if dark else "light"
+        if SWITCH.is_file():
+            subprocess.run([sys.executable, str(SWITCH), mode], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        else:
+            name = scheme_name(dark) if on else ("MacTahoeLiquidKdeDark" if dark else "MacTahoeLiquidKdeLight")
+            subprocess.run(["plasma-apply-colorscheme", name], check=False)
+        kvantum_choose(tree, on, dark)
+        if Path(CHANGEICONS).exists():
+            subprocess.run([CHANGEICONS, icon], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["plasma-apply-desktoptheme", plasma], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # fonts reach running apps
+        subprocess.run(["dbus-send", "--session", "--type=signal", "/KGlobalSettings",
+                        "org.kde.KGlobalSettings.notifyChange", "int32:1", "int32:0"], check=False)
     if on:
-        plasma_js(WALL_JS.replace("URL", WALL_URL))
-        kwrite(tree / "kscreenlockerrc", "Greeter][Wallpaper][org.kde.image][General", "Image", WALL_URL)
-        (tree / PIP_PLACED).unlink(missing_ok=True)
-        place_pip()
+        # wallpaper on every screen, and the lock screen
+        plasma_js(WALL_JS.replace("URL", wall_url()))
+        kwrite(tree / "kscreenlockerrc", "Greeter][Wallpaper][org.kde.image][General", "Image", wall_url())
+        remove_friends()
+        (tree / friend_mark()).unlink(missing_ok=True)
+        place_friend()
         tint_reminders(True)
         st["reminders_tinted"] = True
         dock_mac_icons_live(True, st)
-        # window titles in Fredoka now, not at the next login
-        q = qdbus()
-        if q:
-            subprocess.run([q, "org.kde.KWin", "/KWin", "reconfigure"], check=False,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        st["skin"] = S.NAME
     else:
-        old = st.get("wallpaper") or "file://" + str(WALLPAPERS / "MacTahoe") + "/"
-        if st.get("wallpaper_done"):
+        if st.get("wallpaper_done") and not quick:
+            old = st.get("wallpaper") or "file://" + str(WALLPAPERS / "MacTahoe") + "/"
             plasma_js(WALL_JS.replace("URL", old))
             kwrite(tree / "kscreenlockerrc", "Greeter][Wallpaper][org.kde.image][General", "Image",
                    st.get("lock") or str(WALLPAPERS / "MacTahoe") + "/")
-        for k in ("wallpaper_done", "wallpaper", "lock"):
-            st.pop(k, None)
-        plasma_js(REMOVE_PIP)
-        tint_reminders(False)
-        st.pop("reminders_tinted", None)
-        dock_mac_icons_live(False, st)
+        if not quick:
+            for k in ("wallpaper_done", "wallpaper", "lock"):
+                st.pop(k, None)
+        remove_friends()
+        if st.pop("reminders_tinted", None):
+            tint_reminders(False)
+        dock_mac_icons_live(False, st) if not quick else None
+        remove_files()
+        st.pop("skin", None)
+    if not quick:
+        # window titles in the new font now, not at the next login
         q = qdbus()
         if q:
             subprocess.run([q, "org.kde.KWin", "/KWin", "reconfigure"], check=False,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        remove_files()
     save_state(st)
 
 
-def before_session(tree):
+def applied(st):
+    """The skin the session's files carry now (None: plain Tahoe)."""
+    if st.get("skin") in SKINS:
+        return st["skin"]
+    if st.get("qml") or st.get("wallpaper_done") or st.get("fonts"):
+        return "storybook"                       # from before there was more than one skin
+    return None
+
+
+def switch_live(want):
     st = load_state()
-    on = enabled()
+    had = applied(st)
+    if had and had != want:
+        use(had)
+        apply_live(False, quick=want != "tahoe")
+    if want != "tahoe":
+        use(want)
+        apply_live(True)
+    elif not had:
+        apply_live(False)                        # tidy up anything left over
+    choose(want)
+
+
+def offline(tree, on, st):
     if on:
         install_files()
         kvantum(tree)
     patch_switch(on)
     dark = is_dark(tree)
     if on:
-        apply_scheme_offline(tree, "StorybookDark" if dark else "StorybookLight")
-    elif kread(Path(tree) / "kdeglobals", "General", "ColorScheme").startswith("Storybook"):
+        apply_scheme_offline(tree, scheme_name(dark))
+    elif kread(Path(tree) / "kdeglobals", "General", "ColorScheme").startswith(("Storybook", "Adventure")):
         apply_scheme_offline(tree, "MacTahoeLiquidKdeDark" if dark else "MacTahoeLiquidKdeLight")
     kvantum_choose(tree, on, dark)
     look_themes(tree, on, dark)
     launchpad(on, st)
-    dock_icons(False)
+    dock_icons_restore()
     qml_touch(on, st)
     dock_mac_icons_file(tree, on, st)
     fonts(tree, on, st)
     wallpaper_files(tree, on, st)
     splash(tree, on)
     terminal(tree, on)
-    if not on:
+    if on:
+        st["skin"] = S.NAME
+    else:
         remove_files()
+        st.pop("skin", None)
+
+
+def before_session(tree):
+    st = load_state()
+    want = chosen()
+    had = applied(st)
+    if had and had != want:
+        use(had)
+        offline(tree, False, st)
+        if want != "tahoe":
+            # the next skin's wallpaper goes up too (the old one was the last skin's)
+            st.pop("wallpaper_done", None)
+    if want != "tahoe":
+        use(want)
+        offline(tree, True, st)
+    else:
+        use(had or "storybook")
+        offline(tree, False, st)
     save_state(st)
 
 
 def main():
     args = sys.argv[1:]
     if args == ["--live"]:
-        if enabled():
-            place_pip()
+        want = chosen()
+        if want != "tahoe":
+            use(want)
+            place_friend()
             st = load_state()
             if not st.get("reminders_tinted"):     # once; a color you pick yourself stays
                 tint_reminders(True)
@@ -848,17 +905,14 @@ def main():
                 save_state(st)
         return
     if args == ["status"]:
-        print("on" if enabled() else "off")
+        print(chosen())
         return
     if args in (["on"], ["off"]):
-        on = args[0] == "on"
-        if on:
-            OFF.unlink(missing_ok=True)
-        else:
-            DATA.mkdir(parents=True, exist_ok=True)
-            OFF.write_text("")
-        apply_live(on)
-        print(f"Storybook is {args[0]}. Window titles and the menu bar's font change fully at your next login.")
+        args = ["use", "storybook" if args[0] == "on" else "tahoe"]
+    if len(args) == 2 and args[0] == "use" and args[1] in CHOICES:
+        switch_live(args[1])
+        title = "macOS Tahoe" if args[1] == "tahoe" else load_skin(args[1]).TITLE
+        print(f"{title} is on. Window titles and the menu bar's font change fully at your next login.")
         return
     if len(args) != 1:
         sys.exit(__doc__)

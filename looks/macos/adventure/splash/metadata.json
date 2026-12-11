@@ -1,0 +1,16 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Id": "org.kalilooks.adventure.splash",
+    "Name": "Adventure Tale start-up",
+    "Description": "kali-looks: Juniper the fox says hello while the desktop starts (splash screen only)",
+    "License": "GPL-3.0-or-later",
+    "Authors": [
+      {
+        "Name": "kali-looks"
+      }
+    ],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-APIVersion": "2"
+}
