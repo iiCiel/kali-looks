@@ -29,5 +29,5 @@ prompt). Every prompt ends with the same style line: warm hand-painted adventure
 storybook illustration, watercolor washes in deep teal, forest green, sea blue,
 terracotta, burgundy and antique gold over parchment, fine sepia-ink outlines, no text.
 Icons and the friends come as 3×2 sticker sheets, cut by `tools/cut-art.sh` (which uses
-Storybook's `cut-stickers.py`, then `tools/despeckle.py` for the specks a parchment
+Storybook's `cut-stickers.py`, then its `despeckle.py` for the specks a parchment
 background leaves). Wallpapers are 1920×1080, each night version redrawn from its day one.

@@ -15,6 +15,13 @@ case $(cat "$HOME/.local/share/kali-looks/skin" 2>/dev/null ||
        { [[ -e $HOME/.local/share/kali-looks/storybook-off ]] && echo tahoe || echo storybook; }) in
   storybook) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/StorybookMeadow/" ;;
   adventure) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/AdventureIsland/" ;;
+  seasons) case $(date +%m) in
+      03|04|05) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/SeasonsSpring/" ;;
+      06|07|08) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/SeasonsSummer/" ;;
+      09|10|11) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/SeasonsAutumn/" ;;
+      *) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/SeasonsWinter/" ;;
+    esac ;;
+  quest) LOOK_WALLPAPER="$HOME/.local/share/wallpapers/QuestVillage/" ;;
 esac
 MAC_REPO="https://github.com/lestercorderomurillo/macos-tahoe-liquid-kde.git"
 MAC_COMMIT="aa482a96a689694564d0cec22987e35291274afb"   # 0.85.2

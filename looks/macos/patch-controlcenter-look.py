@@ -19,14 +19,15 @@ from pathlib import Path
 HOME = Path.home()
 DEFAULT = HOME / ".local/share/plasma/plasmoids/org.kde.mac-tahoe-liquid-kde.controlcenter"
 HERE = Path(__file__).resolve().parent
-MARK = "kali-looks: Look button"
+MARK = "kali-looks: Look button (2)"
+START = "        // kali-looks: Look button"
 DATA = HOME / ".local/share/kali-looks"
 SKIN_STATE = DATA / "storybook.json"
 SKIN_BACKUP = DATA / "storybook-qml"
 REL = "org.kde.mac-tahoe-liquid-kde.controlcenter/contents/ui/ControlView.qml"
 
-TILE = '''        // kali-looks: Look button. Which look dresses the Mac desktop: macOS Tahoe, Storybook
-        // or Adventure Tale (looks/macos/look-picker.py). Right-click or hold: the same.
+TILE = '''        // kali-looks: Look button (2). Which look dresses the Mac desktop: macOS Tahoe, Storybook
+        // or another skin (looks/macos/look-picker.py). Right-click or hold: the same.
         ControlTile {
             id: lookTile
             property string current: ""
@@ -35,9 +36,8 @@ TILE = '''        // kali-looks: Look button. Which look dresses the Mac desktop
                 text: i18n("Look")
                 symbol: Qt.resolvedUrl("symbols/mttkde-control-look.svg")
                 iconDisc: true
-                subtitle: lookTile.current === "adventure" ? i18n("Adventure Tale")
-                    : lookTile.current === "storybook" ? i18n("Storybook")
-                    : lookTile.current === "tahoe" ? i18n("macOS Tahoe") : i18n("Change the look")
+                subtitle: ({tahoe: i18n("macOS Tahoe"), storybook: i18n("Storybook"), adventure: i18n("Adventure Tale"),
+                            seasons: i18n("Seasons"), quest: i18n("Pixel Quest")})[lookTile.current] || i18n("Change the look")
                 settingsPage: "$HOME/.local/bin/kali-looks-look-picker"
                 onClicked: {
                     view.closeRequested();
@@ -69,6 +69,10 @@ def patch(text):
     if MARK in text:
         return text
     anchor = "        ControlTile {\n            id: display\n"
+    if START in text and anchor in text:        # an older Look button: this one instead
+        s, e = text.index(START), text.index(anchor)
+        if s < e:
+            return text[:s] + TILE + text[e:]
     if anchor not in text or "surface(media)," not in text:
         return None
     text = text.replace(anchor, TILE + anchor, 1)

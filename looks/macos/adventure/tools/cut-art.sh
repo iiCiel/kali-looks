@@ -18,11 +18,11 @@ cut settings3 set-language,set-bluetooth,set-printer,set-search,set-themes,set-a
 cut dock app-finder-face,app-launchpad,app-settings-gear,app-terminal-plain,app-download,app-notes-plain "$O" 248
 cut animals app-finder,trash-empty,trash-full,app-terminal,app-settings,app-notes "$O" 248
 cut roles role-photos,role-music,role-calendar,role-mail,role-store,role-video "$O" 248
-python3 "$S/tools/despeckle.py" "$O"/*.png
+python3 "$S/../storybook/tools/despeckle.py" "$O"/*.png
 for f in "$O"/*.png; do
   magick "$f" -background none -gravity center -resize 248x248 -extent 256x256 "$f"
 done
 cut foxfriend juniper-wave,juniper-sleep,juniper-tea,juniper-list,juniper-read,juniper-lantern "$S/art" 360
 cut dragonfriend ember-wave,ember-sleep,ember-tea,ember-list,ember-read,ember-lantern "$S/art" 360
-python3 "$S/tools/despeckle.py" "$S"/art/juniper-*.png "$S"/art/ember-*.png
+python3 "$S/../storybook/tools/despeckle.py" "$S"/art/juniper-*.png "$S"/art/ember-*.png
 ls "$O" | wc -l

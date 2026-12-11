@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """kali-looks: Desktop Look, a small window to pick how the macOS Tahoe look is dressed:
-plain macOS Tahoe, Storybook or Adventure Tale. Opens from Control Center → Look, from
+plain macOS Tahoe or one of the skins (Storybook, Adventure Tale, Seasons, Pixel Quest). Opens from Control Center → Look, from
 Launchpad ("Desktop Look"), or as `kali-looks-look-picker`.
 
 Picking one runs `storybook/storybook.py use <name>` (the same as `looks skin <name>`)
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
-from PyQt6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel, QProgressBar,
+from PyQt6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QProgressBar,
                              QPushButton, QVBoxLayout, QWidget)
 
 HERE = Path(__file__).resolve().parent
@@ -128,13 +128,13 @@ class Picker(QWidget):
         sub.setObjectName("blurb")
         sub.setMinimumHeight(sub.fontMetrics().lineSpacing() * 2 + 4)
         outer.addWidget(sub)
-        row = QHBoxLayout()
+        row = QGridLayout()                  # three looks to a row
         row.setSpacing(14)
         self.cards = []
-        for name, title, blurb, pic in looks():
+        for i, (name, title, blurb, pic) in enumerate(looks()):
             c = Card(self, name, title, blurb, pic, name == self.current)
             self.cards.append(c)
-            row.addWidget(c)
+            row.addWidget(c, i // 3, i % 3)
         outer.addLayout(row)
         self.status = QLabel("")
         self.status.setObjectName("blurb")

@@ -16,12 +16,12 @@ made with ChatGPT.
 
 ## Switching looks
 
-Storybook is one of the macOS Tahoe look's skins, next to [Adventure Tale](../adventure)
-and plain macOS Tahoe. Pick one in **Control Center → Look** (it opens Desktop Look,
+Storybook is one of the macOS Tahoe look's skins, next to [Adventure Tale](../adventure),
+[Seasons](../seasons), [Pixel Quest](../quest) and plain macOS Tahoe. Pick one in **Control Center → Look** (it opens Desktop Look,
 `../look-picker.py`; right-click does the same), in Launchpad (**Desktop Look**), or:
 
 ```
-looks skin storybook    # or adventure, or tahoe (plain macOS Tahoe: your own wallpaper comes back)
+looks skin storybook    # or adventure, seasons, quest, or tahoe (plain macOS Tahoe: your own wallpaper comes back)
 looks skin              # which one is on
 looks storybook on|off  # older names for skin storybook / skin tahoe
 ```
@@ -32,8 +32,9 @@ the next login (the Control Center's Look button itself appears after the first 
 ## How it works
 
 `storybook.py` is the machinery every skin shares; a skin is a folder with a `skin.py`
-(names, colors, fonts, wallpapers, friend: `skin.py` here, `../adventure/skin.py`) and its
-art. It runs before every Tahoe session (`tahoe-finish.py` → `storybook.py <tree>`) and
+(names, colors, fonts, wallpapers, friend: `skin.py` here, `../adventure/skin.py`...) and its
+art; a skin with `SEASONAL` wallpapers (Seasons) also gets a daily timer that runs
+`storybook.py --season`. `tools/cut-skin.sh` cuts any skin's sticker sheets. It runs before every Tahoe session (`tahoe-finish.py` → `storybook.py <tree>`) and
 once the session is up (`storybook.py --live`); `storybook.py use <skin>` switches in a
 running session. Everything a skin changes outside its own files is saved first and put
 back when it comes off (the record is `~/.local/share/kali-looks/storybook.json`, the

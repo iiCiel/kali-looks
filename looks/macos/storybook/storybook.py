@@ -11,7 +11,8 @@ in an empty Reminders list. Each skin is a folder next to this one with a skin.p
 
   storybook.py <look config tree>   before a Tahoe session starts (Plasma not running)
   storybook.py --live               once the session is up (puts the friend on the desktop)
-  storybook.py use tahoe|storybook|adventure    switch in the running session
+  storybook.py use tahoe|storybook|adventure|seasons|quest    switch in the running session
+  storybook.py --season             a seasonal skin's wallpaper follows the date (daily timer)
   storybook.py on | off | status    (older names: on = storybook, off = tahoe)
 """
 import hashlib
@@ -43,7 +44,7 @@ SWITCH = HOME / ".local/bin/mac-tahoe-theme-switch"
 KVANTUM_SRC = DATA / "src/macos-tahoe/src/offline/kvantum/mac-tahoe-liquid-kde"
 LAUNCHPAD = HOME / ".local/share/applications/org.kde.mac-tahoe-liquid-kde.apps.desktop"
 CHANGEICONS = "/usr/lib/x86_64-linux-gnu/libexec/plasma-changeicons"
-SKINS = ("storybook", "adventure")
+SKINS = ("storybook", "adventure", "seasons", "quest")
 CHOICES = ("tahoe",) + SKINS
 
 # what the Tahoe look uses, if nothing was saved
@@ -115,7 +116,12 @@ def wall_rx():
     return rf"/wallpapers/{S.PREFIX}[A-Za-z]*/?$"
 
 
-ANY_SKIN_WALL = r"/wallpapers/(Storybook|Adventure)[A-Za-z]*/?$"
+def prefixes():
+    return [load_skin(n).PREFIX for n in SKINS]
+
+
+def any_skin_wall():
+    return rf"/wallpapers/({'|'.join(prefixes())})[A-Za-z]*/?$"
 
 
 def wall_url():
@@ -203,7 +209,11 @@ def sync_tree(src, dst):
 
 # --- the files everything reads -----------------------------------------------------------
 REMINDERS_QML = PLASMOIDS / "org.kalilooks.widget.reminders/contents/ui/main.qml"
-REMINDER_COLORS = {"teal": '        teal: ["#2f6b5c", "#e0b25a"],     // Adventure Tale (looks/macos/adventure)\n'}
+REMINDER_COLORS = {
+    "teal": '        teal: ["#2f6b5c", "#e0b25a"],     // Adventure Tale (looks/macos/adventure)\n',
+    "russet": '        russet: ["#b5562e", "#f0a860"],   // Seasons (looks/macos/seasons)\n',
+    "royal": '        royal: ["#3348c8", "#f4c430"],    // Pixel Quest (looks/macos/quest)\n',
+}
 
 
 def install_files():
@@ -334,7 +344,7 @@ def kvantum_choose(tree, on, dark):
     text = chooser.read_text()
     text = re.sub(r"(?m)^theme=.*$", f"theme={theme}", text) if re.search(r"(?m)^theme=", text) \
         else text.replace("[General]", f"[General]\ntheme={theme}", 1)
-    text = re.sub(r"(?m)^mac-tahoe-liquid-kde(Storybook|Adventure)?Finder(Dark)?=dolphin$",
+    text = re.sub(rf"(?m)^mac-tahoe-liquid-kde({'|'.join(prefixes())})?Finder(Dark)?=dolphin$",
                   f"{finder}{'Dark' if dark else ''}=dolphin", text)
     if chooser.read_text() != text:
         chooser.write_text(text)
@@ -396,7 +406,7 @@ def patch_switch(on):
                        'scheme, plasma = "MacTahoeLiquidKdeDark", "MacTahoeLiquidKde-Dark"')
     new = new.replace('scheme, plasma = "StorybookLight", "MacTahoeLiquidKde-Light"',
                       'scheme, plasma = "MacTahoeLiquidKdeLight", "MacTahoeLiquidKde-Light"')
-    new = re.sub(r'DEFAULT_WALLPAPER = "(Storybook|Adventure)[A-Za-z]*"', 'DEFAULT_WALLPAPER = "MacTahoe"', new)
+    new = re.sub(rf'DEFAULT_WALLPAPER = "({"|".join(prefixes())})[A-Za-z]*"', 'DEFAULT_WALLPAPER = "MacTahoe"', new)
     keep = S
     for name in SKINS:
         use(name)
@@ -416,7 +426,7 @@ def patch_switch(on):
 
 # --- wallpaper, lock screen, splash, Terminal -------------------------------------------------
 def is_ours(url):
-    return bool(re.search(ANY_SKIN_WALL, url or ""))
+    return bool(re.search(any_skin_wall(), url or ""))
 
 
 def _wallpaper_lines(rc):
@@ -463,7 +473,7 @@ def wallpaper_files(tree, on, st):
     elif not on and st.get("wallpaper_done"):
         old = st.get("wallpaper") or "file://" + str(WALLPAPERS / "MacTahoe") + "/"
         if rc.exists():
-            set_wallpaper_images(rc, old, only=ANY_SKIN_WALL)
+            set_wallpaper_images(rc, old, only=any_skin_wall())
         if is_ours(kread(lock, "Greeter][Wallpaper][org.kde.image][General", "Image")):
             kwrite(lock, "Greeter][Wallpaper][org.kde.image][General", "Image",
                    st.get("lock") or str(WALLPAPERS / "MacTahoe") + "/")
@@ -738,6 +748,81 @@ def remove_friends():
     plasma_js(REMOVE_FRIENDS.replace("IDS", ids))
 
 
+# --- a seasonal skin: its wallpaper follows the date ----------------------------------------
+SEASON_UNIT = "kali-looks-skin-season"
+
+
+def season_timer(tree):
+    """A daily timer (and one shortly after login) that runs `storybook.py --season`; it
+    does nothing unless a skin with SEASONAL wallpapers is on. In this look's own config,
+    so it only runs in the Tahoe session. True when it wrote anything."""
+    unit_dir = Path(tree) / "systemd/user"
+    units = {
+        f"{SEASON_UNIT}.service": f"""[Unit]
+Description=kali-looks: a seasonal skin's wallpaper follows the date
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {HERE / 'storybook.py'} --season
+""",
+        f"{SEASON_UNIT}.timer": """[Unit]
+Description=kali-looks: check the season once a day
+
+[Timer]
+OnStartupSec=90
+OnCalendar=*-*-* 00:05
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+""",
+    }
+    changed = False
+    for name, text in units.items():
+        f = unit_dir / name
+        if not f.is_file() or f.read_text() != text:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+            changed = True
+    link = unit_dir / "timers.target.wants" / f"{SEASON_UNIT}.timer"
+    if not link.is_symlink():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(unit_dir / f"{SEASON_UNIT}.timer")
+        changed = True
+    return changed
+
+
+def season_now():
+    """When the date says another season than the wallpaper: that season's wallpaper on
+    every screen and the lock screen. Only while the wallpaper is one of the skin's
+    seasonal ones, so a picture you chose yourself stays."""
+    want = chosen()
+    if want == "tahoe":
+        return
+    use(want)
+    seasonal = getattr(S, "SEASONAL", None)
+    if not seasonal:
+        return
+    target = S.wallpaper_now()
+    tree = live_tree()
+    rc = tree / "plasma-org.kde.plasma.desktop-appletsrc"
+    cur = wallpaper_images(rc) if rc.exists() else []
+    # (desktops of screens not plugged in now keep whatever they had: only skin pictures count)
+    names = {re.sub(r"^file://", "", u).rstrip("/").rsplit("/", 1)[-1] for u in cur
+             if re.search(any_skin_wall(), u)}
+    if not names or not names <= set(seasonal) or names == {target}:
+        return
+    url = f"file://{WALLPAPERS / target}/"
+    plasma_js(WALL_JS.replace("URL", url))
+    set_wallpaper_images(rc, url, only=rf"/wallpapers/({'|'.join(seasonal)})/?$")
+    lock = tree / "kscreenlockerrc"
+    if re.search(any_skin_wall(), kread(lock, "Greeter][Wallpaper][org.kde.image][General", "Image")):
+        kwrite(lock, "Greeter][Wallpaper][org.kde.image][General", "Image", url)
+    patch_switch(True)                      # the light/dark switch names the new one
+    log(f"wallpaper: {target} (the season changed)")
+
+
 def live_tree():
     """The running session's config tree (this look's)."""
     import os
@@ -762,6 +847,9 @@ def apply_live(on, quick=False):
     if on:
         install_files()
         kvantum(tree)
+        if season_timer(tree):
+            subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+            subprocess.run(["systemctl", "--user", "start", f"{SEASON_UNIT}.timer"], check=False)
     patch_switch(on)
     fonts(tree, on, st)
     splash(tree, on)
@@ -849,11 +937,12 @@ def offline(tree, on, st):
     if on:
         install_files()
         kvantum(tree)
+        season_timer(tree)
     patch_switch(on)
     dark = is_dark(tree)
     if on:
         apply_scheme_offline(tree, scheme_name(dark))
-    elif kread(Path(tree) / "kdeglobals", "General", "ColorScheme").startswith(("Storybook", "Adventure")):
+    elif kread(Path(tree) / "kdeglobals", "General", "ColorScheme").startswith(tuple(prefixes())):
         apply_scheme_offline(tree, "MacTahoeLiquidKdeDark" if dark else "MacTahoeLiquidKdeLight")
     kvantum_choose(tree, on, dark)
     look_themes(tree, on, dark)
@@ -903,6 +992,10 @@ def main():
                 tint_reminders(True)
                 st["reminders_tinted"] = True
                 save_state(st)
+            season_now()
+        return
+    if args == ["--season"]:
+        season_now()
         return
     if args == ["status"]:
         print(chosen())

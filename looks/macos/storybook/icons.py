@@ -14,7 +14,7 @@ from pathlib import Path
 HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 ICONS = HOME / ".local/share/icons"
-SKIN_NAMES = ("storybook", "adventure")
+SKIN_NAMES = ("storybook", "adventure", "seasons", "quest")
 SIZES = (16, 22, 24, 32, 48, 64, 96, 128, 256)
 
 

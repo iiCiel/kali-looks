@@ -14,7 +14,7 @@
 #   looks sandbox <look> start|stop|shot NAME|run CMD   a hidden session, for testing
 #   looks wallpaper [look]         a look's wallpaper; fills in screens showing Plasma's blue default
 #   looks dock-apps list|quit ID   running apps, windows or not (the macOS Tahoe Dock uses it)
-#   looks skin [tahoe|storybook|adventure]   how macOS Tahoe is dressed (also: Control Center → Look)
+#   looks skin [tahoe|storybook|adventure|seasons|quest]   how macOS Tahoe is dressed (Control Center → Look)
 #   looks storybook [on|off]       older name: on = skin storybook, off = skin tahoe
 #   looks help
 set -Eeuo pipefail
@@ -239,12 +239,12 @@ case "${1:-help}" in
   dock-apps) shift; exec "$HERE/looks/macos/dock-apps" "$@" ;;
   skin|look-skin)
     case ${2:-status} in
-      tahoe|storybook|adventure)
+      tahoe|storybook|adventure|seasons|quest)
         [[ $(current_look) == macos ]] || die "Log into macOS Tahoe first (the skins dress that look)."
         exec python3 "$HERE/looks/macos/storybook/storybook.py" use "$2" ;;
       status) exec python3 "$HERE/looks/macos/storybook/storybook.py" status ;;
       pick|picker) exec python3 "$HERE/looks/macos/look-picker.py" ;;
-      *) die "usage: looks skin [tahoe|storybook|adventure|status|pick]" ;;
+      *) die "usage: looks skin [tahoe|storybook|adventure|seasons|quest|status|pick]" ;;
     esac ;;
   storybook)
     case ${2:-status} in

@@ -31,6 +31,8 @@ PlasmoidItem {
         green: ["#34c759", "#30d158"], blue: ["#007aff", "#0a84ff"], purple: ["#af52de", "#bf5af2"],
         brown: ["#a2845e", "#ac8e68"], gray: ["#8e8e93", "#98989d"],
         teal: ["#2f6b5c", "#e0b25a"],     // Adventure Tale (looks/macos/adventure)
+        russet: ["#b5562e", "#f0a860"],   // Seasons (looks/macos/seasons)
+        royal: ["#3348c8", "#f4c430"],    // Pixel Quest (looks/macos/quest)
         plum: ["#6b4fa0", "#b79ce6"]      // Storybook's plum (looks/macos/storybook)
     })
 

@@ -1,0 +1,16 @@
+{
+  "KPackageStructure": "Plasma/LookAndFeel",
+  "KPlugin": {
+    "Id": "org.kalilooks.quest.splash",
+    "Name": "Pixel Quest start-up",
+    "Description": "kali-looks: Sir Clank says hello while the desktop starts (splash screen only)",
+    "License": "GPL-3.0-or-later",
+    "Authors": [
+      {
+        "Name": "kali-looks"
+      }
+    ],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-APIVersion": "2"
+}

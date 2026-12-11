@@ -659,7 +659,7 @@ def kvantum(tree):
     chooser = kv / "kvantum.kvconfig"
     text = chooser.read_text() if chooser.exists() else ""
     # (a skin's recolored copies of the same theme count too: Storybook, Adventure)
-    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Storybook|Adventure)?(Dark)?$", text):
+    if re.search(r"(?m)^theme=mac-tahoe-liquid-kde(Storybook|Adventure|Seasons|Quest)?(Dark)?$", text):
         return
     kdeglobals = Path(tree) / "kdeglobals"
     scheme = re.search(r"(?m)^ColorScheme=(.*)$", kdeglobals.read_text()) if kdeglobals.exists() else None
@@ -1634,9 +1634,9 @@ def look_picker():
         bin_.chmod(0o755)
     app = HOME / ".local/share/applications/kali-looks-look-picker.desktop"
     entry = ("[Desktop Entry]\nType=Application\nName=Desktop Look\n"
-             "Comment=Dress the Mac desktop: macOS Tahoe, Storybook or Adventure Tale\n"
+             "Comment=Dress the Mac desktop: macOS Tahoe, Storybook, Adventure Tale, Seasons or Pixel Quest\n"
              f"Exec={bin_}\nIcon=preferences-desktop-theme\nCategories=Settings;DesktopSettings;\n"
-             "Keywords=theme;look;storybook;adventure;wallpaper;skin;\nStartupNotify=true\n")
+             "Keywords=theme;look;storybook;adventure;seasons;pixel;quest;wallpaper;skin;\nStartupNotify=true\n")
     if not app.is_file() or app.read_text() != entry:
         app.parent.mkdir(parents=True, exist_ok=True)
         app.write_text(entry)
