@@ -71,6 +71,7 @@ look_setup() {
   install -Dm755 "$LOOK_DIR/settings-open" "$BIN_DIR/kali-looks-settings"
   # Wi-Fi lists each network once, by its own name (UA-Secure, not "UA-Secure 1")
   python3 "$LOOK_DIR/patch-controlcenter-wifi-names.py" "$MAC_SRC" || warn "Couldn't patch the Wi-Fi names"
+  python3 "$LOOK_DIR/patch-controlcenter-screen.py" "$MAC_SRC" || warn "Couldn't keep the Control Center on screen"
   # Wi-Fi: signal bars and Ethernet's icon in the menu bar; right-click Forget This Network
   python3 "$LOOK_DIR/patch-wifi-menu.py" "$MAC_SRC" || warn "Couldn't patch the Wi-Fi menu"
   # the glass effect stops stalling the screen while popups animate (volume slider, opening)
