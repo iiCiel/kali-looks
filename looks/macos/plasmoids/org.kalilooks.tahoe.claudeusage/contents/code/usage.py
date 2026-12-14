@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # kali-looks: Claude's usage for the menu bar. Asks Anthropic for the same numbers Claude
 # Code's /usage shows (the 5-hour session and the week), signed in with Claude Code's own
-# login (~/.claude/.credentials.json, read only: never changed or refreshed here).
+# login (~/.claude/.credentials.json, read only: never changed here).
+#
+# That login lasts about 8 hours and only Claude Code renews it, which it does whenever it
+# runs. If nothing has run it since (the desktop app has a login of its own), this asks
+# Claude Code to renew it: one tiny "ok" message on Haiku with every customization off, at
+# most once every 30 minutes.
 #
 # That endpoint allows only a few calls before it answers 429, and Claude Code shares the
 # same allowance, so this asks at most every 5 minutes (--now: every minute) and waits
@@ -11,8 +16,12 @@
 #
 # Prints one line of JSON: {"signedIn", "session": {"percent", "resetsAt"}, "week": {...},
 # "fetchedAt", "stale", "error"}. {"signedIn": false} when Claude Code isn't signed in.
+import fcntl
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -26,6 +35,7 @@ EVERY = 300          # seconds between calls
 EVERY_CLICKED = 60   # a click asks again if the last call is older than this
 BACKOFF_MAX = 1800   # after 429s, wait up to 30 minutes
 STALE_AFTER = 900    # numbers older than this show dimmed
+RENEW_EVERY = 1800   # ask Claude Code to renew an expired login at most this often
 
 
 def window(d):
@@ -59,27 +69,83 @@ def answer(state):
     return out
 
 
-def main(now_asked):
+def login():
+    """Claude Code's login: (token, has it expired). (None, None) when it isn't signed in."""
     try:
-        token = json.loads(CREDS.read_text())["claudeAiOauth"]["accessToken"]
+        oauth = json.loads(CREDS.read_text())["claudeAiOauth"]
+        token = oauth["accessToken"]
     except (OSError, ValueError, KeyError, TypeError):
-        return {"signedIn": False}
-    state = load()
-    t = time.time()
-    wait = state.get("backoff", 0) or (EVERY_CLICKED if now_asked else EVERY)
-    if t - state.get("triedAt", 0) < wait:
-        return answer(state)
+        return None, None
+    expires = oauth.get("expiresAt") or 0
+    return token, bool(expires) and expires / 1000 < time.time() + 60
 
-    state["triedAt"] = t
+
+def renew(state):
+    """Has Claude Code renew its own login. True when the login is good afterwards."""
+    t = time.time()
+    if t - state.get("renewedAt", 0) < RENEW_EVERY:
+        return False
+    state["renewedAt"] = t
+    save(state)
+    claude = shutil.which("claude") or str(HOME / ".local/bin/claude")
+    try:
+        with tempfile.TemporaryDirectory() as empty:
+            subprocess.run(
+                [claude, "-p", "ok", "--model", "haiku", "--safe-mode", "--strict-mcp-config",
+                 "--tools", "", "--system-prompt", "Reply with: ok", "--no-session-persistence"],
+                cwd=empty, timeout=60, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    token, expired = login()
+    return bool(token) and not expired
+
+
+def ask(token):
     req = urllib.request.Request(URL, headers={
         "Authorization": "Bearer " + token,
         "anthropic-beta": "oauth-2025-04-20",
         "Content-Type": "application/json",
         "User-Agent": "kali-looks-menubar",
     })
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def main(now_asked):
+    token, expired = login()
+    if not token:
+        return {"signedIn": False}
+    state = load()
+    t = time.time()
+    wait = state.get("backoff", 0) or (EVERY_CLICKED if now_asked else EVERY)
+    # a login that ran out is worth another look as soon as a renewal is allowed again
+    if state.get("error") == "signed out":
+        wait = min(wait, EVERY_CLICKED if now_asked else EVERY)
+    if t - state.get("triedAt", 0) < wait:
+        return answer(state)
+    # one check at a time: the menu bar is on every screen, and each one asks
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            data = json.load(r)
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(CACHE.with_suffix(".lock"), "w")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return answer(state)
+
+    state["triedAt"] = t
+    state.pop("detail", None)
+    try:
+        if expired:
+            if not renew(state):
+                raise PermissionError("login expired")
+            token = login()[0]
+        try:
+            data = ask(token)
+        except urllib.error.HTTPError as e:
+            # 401: the login ran out anyway (or was replaced): renew it and ask once more
+            if e.code not in (401, 403) or not renew(state):
+                raise
+            data = ask(login()[0])
         state.update(session=window(data.get("five_hour")), week=window(data.get("seven_day")),
                      fetchedAt=int(t * 1000), backoff=0)
         state.pop("error", None)
@@ -88,10 +154,14 @@ def main(now_asked):
             state["backoff"] = min(BACKOFF_MAX, max(EVERY, state.get("backoff", 0) * 2))
             state["error"] = "rate limited"
         else:
-            # 401: Claude Code's login expired; it renews it the next time Claude Code runs
+            state["backoff"] = 0
             state["error"] = "signed out" if e.code in (401, 403) else f"HTTP {e.code}"
+    except PermissionError:
+        state["backoff"] = 0
+        state["error"] = "signed out"
     except (OSError, ValueError) as e:
         state["error"] = "offline" if isinstance(e, OSError) else "bad answer"
+        state["detail"] = repr(e)[:200]
     save(state)
     return answer(state)
 
