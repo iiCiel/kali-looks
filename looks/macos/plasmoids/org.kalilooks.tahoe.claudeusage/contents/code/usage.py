@@ -15,7 +15,9 @@
 # down itself, so only the percentage can be a few minutes behind.
 #
 # Prints one line of JSON: {"signedIn", "session": {"percent", "resetsAt"}, "week": {...},
-# "fetchedAt", "stale", "error"}. {"signedIn": false} when Claude Code isn't signed in.
+# "fetchedAt", "stale", "error"}. When Claude Code isn't signed in: {"signedIn": false,
+# "ended"}; "ended" means it was before (a login runs out for good after a while, and only
+# the person can sign in again), so the menu bar offers to sign in instead of hiding.
 import fcntl
 import json
 import shutil
@@ -80,6 +82,14 @@ def login():
     return token, bool(expires) and expires / 1000 < time.time() + 60
 
 
+def was_signed_in():
+    """Whether there was a login here before: Claude Code keeps its emptied entry."""
+    try:
+        return bool(json.loads(CREDS.read_text()).get("claudeAiOauth")) or CACHE.exists()
+    except (OSError, ValueError, AttributeError):
+        return CACHE.exists()
+
+
 def renew(state):
     """Has Claude Code renew its own login. True when the login is good afterwards."""
     t = time.time()
@@ -115,7 +125,7 @@ def ask(token):
 def main(now_asked):
     token, expired = login()
     if not token:
-        return {"signedIn": False}
+        return {"signedIn": False, "ended": was_signed_in()}
     state = load()
     t = time.time()
     wait = state.get("backoff", 0) or (EVERY_CLICKED if now_asked else EVERY)

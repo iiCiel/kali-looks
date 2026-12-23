@@ -2,7 +2,8 @@
 // kali-looks: Claude's usage in the macOS Tahoe menu bar, next to the Claude icon.
 // Shows how much of the 5-hour limit is used and the time left until it resets
 // ("19% · 2h 52m"), in the menu bar's own ink like the icons beside it. Hover for the
-// week's usage too; click to check again now. Hidden while Claude Code isn't signed in.
+// week's usage too; click to check again now. When Claude Code's login has run out it says
+// "Sign in" (click to do that); hidden only where Claude Code was never signed in.
 // The numbers come from contents/code/usage.py (the same ones Claude Code's /usage shows).
 // Built on the menu bar button of "macOS Tahoe Shell for KDE" (Lester Cordero Murillo and
 // contributors, GPL-3.0), so it matches the icons next to it.
@@ -26,6 +27,8 @@ PlasmoidItem {
     property double now: Date.now()
 
     readonly property bool signedIn: usage === null || usage.signedIn !== false
+    readonly property bool loginEnded: !signedIn && usage.ended === true
+    readonly property bool shown: signedIn || loginEnded
     readonly property var session: usage && usage.session ? usage.session : null
     readonly property var week: usage && usage.week ? usage.week : null
     readonly property bool stale: !!(usage && usage.stale)
@@ -57,15 +60,17 @@ PlasmoidItem {
     readonly property int sessionPct: usedPercent(session)
     readonly property string label: {
         if (usage === null) return "…";
+        if (loginEnded) return i18n("Sign in");
         const l = timeLeft(session);
         return sessionPct + "%" + (l ? " · " + l : "");
     }
 
-    Plasmoid.status: signedIn ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.HiddenStatus
+    Plasmoid.status: shown ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.HiddenStatus
     toolTipMainText: i18n("Claude usage")
     toolTipTextFormat: Text.StyledText
     toolTipSubText: {
         if (usage === null) return i18n("Checking…");
+        if (loginEnded) return i18n("Claude Code's login ran out. Click to sign in again.");
         let s = i18n("5-hour limit: <b>%1%</b> used", sessionPct);
         if (resetClock(session)) s += i18n(", resets at %1 (in %2)", resetClock(session), timeLeft(session));
         s += "<br>" + i18n("This week: <b>%1%</b> used", usedPercent(week));
@@ -77,6 +82,16 @@ PlasmoidItem {
     }
 
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/usage.py").toString().replace("file://", ""))
+    // Claude Code's own sign-in, in a terminal window of its own
+    function signIn() {
+        launcher.connectSource("setsid -f sh '" + script.replace("usage.py", "signin.sh") + "' >/dev/null 2>&1");
+    }
+    P5Support.DataSource {
+        id: launcher
+        engine: "executable"
+        connectedSources: []
+        onNewData: source => disconnectSource(source)
+    }
     // usage.py decides whether to really ask (it keeps under the endpoint's rate limit)
     function check(clicked) {
         if (checking) return;
@@ -105,7 +120,8 @@ PlasmoidItem {
         onTriggered: {
             const was = root.resetTime(root.session);
             root.now = Date.now();
-            if (was && was <= root.now && root.usage && root.usage.session && root.usage.session.percent > 0)
+            if (root.loginEnded) root.check();   // signed in again yet?
+            else if (was && was <= root.now && root.usage && root.usage.session && root.usage.session.percent > 0)
                 root.check();   // the window just reset: get the new one
         }
     }
@@ -117,8 +133,8 @@ PlasmoidItem {
 
     fullRepresentation: Item {
         id: button
-        visible: root.signedIn
-        implicitWidth: visible ? grid.implicitWidth + 12 : 0
+        visible: root.shown
+        implicitWidth: visible ? (root.loginEnded ? signInText.implicitWidth : grid.implicitWidth) + 12 : 0
         implicitHeight: 30
         Layout.minimumWidth: implicitWidth
         Layout.maximumWidth: implicitWidth
@@ -137,10 +153,22 @@ PlasmoidItem {
             active: Plasmoid.location === PlasmaCore.Types.TopEdge
         }
 
+        Text {
+            id: signInText
+            anchors.centerIn: parent
+            visible: root.loginEnded
+            text: i18n("Sign in")
+            color: ink.foreground
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            font.family: "SF Pro Text"
+        }
+
         // two small rows: the 5-hour limit on top, the week below; each a bar, % used, time left
         GridLayout {
             id: grid
             anchors.centerIn: parent
+            visible: !root.loginEnded
             columns: 3
             rowSpacing: 0
             columnSpacing: 4
@@ -211,7 +239,7 @@ PlasmoidItem {
             id: pointer
             anchors.fill: parent
             hoverEnabled: true
-            onClicked: root.check(true)
+            onClicked: root.loginEnded ? root.signIn() : root.check(true)
         }
     }
 }
