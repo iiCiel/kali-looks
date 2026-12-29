@@ -41,13 +41,11 @@ STYLES = {
                 MONITOR: {"_launch": "Ctrl+Shift+Esc"}},
 }
 # A Mac's own keys, added next to KDE's (once per look, and never one another action uses):
-# Cmd+Space Spotlight, Ctrl+Up Mission Control, Ctrl+Down App Expose, Option+Cmd+Esc Force
-# Quit, Ctrl+Cmd+Q lock, Shift+Cmd+Q log out, Cmd+M minimize, Ctrl+Cmd+F full screen
+# Cmd+Space Spotlight, Option+Cmd+Esc Force Quit (Ctrl+Up and Ctrl+Down come with
+# looks/macos/missioncontrol), Ctrl+Cmd+Q lock, Shift+Cmd+Q log out, Cmd+M minimize, Ctrl+Cmd+F full screen
 EXTRA = {
     "macos": [("[services][org.kde.krunner.desktop]", "_launch", "Meta+Space", r"Alt+Space\tAlt+F2\tSearch"),
               ("[services][kali-looks-force-quit.desktop]", "_launch", "Meta+Alt+Esc", ""),
-              ("[kwin]", "Overview", "Ctrl+Up", "Toggle Overview"),
-              ("[kwin]", "ExposeClass", "Ctrl+Down", "Toggle Present Windows (Window class)"),
               ("[kwin]", "Window Minimize", "Meta+M", "Minimize Window"),
               ("[kwin]", "Window Fullscreen", "Meta+Ctrl+F", "Make Window Fullscreen"),
               ("[ksmserver]", "Lock Session", "Meta+Ctrl+Q", "Lock Session"),

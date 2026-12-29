@@ -55,7 +55,7 @@ Item {
         {name: i18n("Record Screen"), app: "Screenshot", icon: "spectacle", run: "spectacle --record screen"},
         {name: i18n("Empty Trash"), app: "Finder", icon: "user-trash-full", run: "kali-looks-empty-trash"},
         {name: i18n("Force Quit an App"), app: "System", icon: "process-stop", run: "kali-looks-force-quit"},
-        {name: i18n("Show Mission Control"), app: "System", icon: "preferences-desktop-virtual", run: "qdbus6 org.kde.kglobalaccel /component/kwin invokeShortcut Overview"},
+        {name: i18n("Show Mission Control"), app: "System", icon: "preferences-desktop-virtual", run: "qdbus6 org.kde.kglobalaccel /component/kwin invokeShortcut 'Mission Control'"},
         {name: i18n("Change Desktop Look"), app: "Desktop Look", icon: "preferences-desktop-theme", run: "kali-looks-look-picker"},
         {name: i18n("Open System Settings"), app: "System Settings", icon: "preferences-system", run: "systemsettings"},
         {name: i18n("Lock Screen"), app: "System", icon: "system-lock-screen", run: "loginctl lock-session"},

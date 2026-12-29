@@ -351,6 +351,26 @@ def switcher(tree):
             log("Alt+Tab: the Mac's app switcher")
 
 
+MISSION = "org.kalilooks.tahoe.missioncontrol"
+
+
+def mission_control(tree):
+    """Mission Control and App Expose (missioncontrol/), a KWin effect on in this look only."""
+    changed = False
+    for kind in ("kwin-x11", "kwin-wayland"):
+        own = HOME / ".local/share" / kind / "effects" / MISSION
+        for f in ("metadata.json", "contents/ui/main.qml"):
+            changed |= write(own / f, (HERE / "missioncontrol" / f).read_text(encoding="utf-8"))
+    kwinrc = Path(tree) / "kwinrc"
+    if kwinrc.exists():
+        cfg = KConfig(kwinrc)
+        if cfg.get(["Plugins"], MISSION + "Enabled") is None:
+            cfg.set(["Plugins"], MISSION + "Enabled", "true")
+        changed |= bool(cfg.save())
+    if changed:
+        log("Mission Control: desktops along the top, windows over the wallpaper")
+
+
 RUNNER = """[Desktop Entry]
 # kali-looks: files in Spotlight (spotlight/files-runner), the macOS Tahoe look only
 Name=Files
@@ -425,7 +445,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{"Name": "kali-looks"}],
+        "Category": "Window Management",
+        "Description": "Every open window at once, with the desktops along the top, as on a Mac",
+        "EnabledByDefault": false,
+        "Id": "org.kalilooks.tahoe.missioncontrol",
+        "License": "GPL-3.0-or-later",
+        "Name": "Mission Control"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}
