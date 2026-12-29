@@ -40,6 +40,20 @@ STYLES = {
                             "ActiveWindowScreenShot": "Meta+Print"},
                 MONITOR: {"_launch": "Ctrl+Shift+Esc"}},
 }
+# A Mac's own keys, added next to KDE's (once per look, and never one another action uses):
+# Cmd+Space Spotlight, Ctrl+Up Mission Control, Ctrl+Down App Expose, Option+Cmd+Esc Force
+# Quit, Ctrl+Cmd+Q lock, Shift+Cmd+Q log out, Cmd+M minimize, Ctrl+Cmd+F full screen
+EXTRA = {
+    "macos": [("[services][org.kde.krunner.desktop]", "_launch", "Meta+Space", r"Alt+Space\tAlt+F2\tSearch"),
+              ("[services][kali-looks-force-quit.desktop]", "_launch", "Meta+Alt+Esc", ""),
+              ("[kwin]", "Overview", "Ctrl+Up", "Toggle Overview"),
+              ("[kwin]", "ExposeClass", "Ctrl+Down", "Toggle Present Windows (Window class)"),
+              ("[kwin]", "Window Minimize", "Meta+M", "Minimize Window"),
+              ("[kwin]", "Window Fullscreen", "Meta+Ctrl+F", "Make Window Fullscreen"),
+              ("[ksmserver]", "Lock Session", "Meta+Ctrl+Q", "Lock Session"),
+              ("[ksmserver]", "Log Out", "Meta+Shift+Q", "Show Logout Screen")],
+}
+EXTRA_STAMP = ".kali-looks-mac-shortcuts"
 STYLE_OF = {"macos": "macos", "win7": "windows", "winxp": "windows"}
 # KDE defaults a look leaves off on purpose: (group, action)
 LEFT_OFF = {
@@ -129,6 +143,33 @@ def set_missing(groups, group, key, value, disabled):
     return True
 
 
+def add_extra(groups, style):
+    """The EXTRA keys whose key is free, appended to what the action already has."""
+    used = set()
+    for name, body in groups:
+        for line in body:
+            if "=" in line and not line.startswith("_k_friendly_name"):
+                value = line.rstrip("\n").split("=", 1)[1]
+                used.update(k.lower() for k in keys_of(value if name.startswith("[services]") else value.split(",", 1)[0]))
+    done = []
+    for group, action, key, extra in EXTRA.get(style, []):
+        if key.lower() in used:
+            continue
+        service = group.startswith("[services]")
+        body = next((b for n, b in groups if n == group), None)
+        i = key_index(body, action) if body is not None else -1
+        if service:
+            have = keys_of(body[i].split("=", 1)[1].rstrip("\n")) if i >= 0 else keys_of(extra)
+            value = TAB.join(have + [key])
+        else:
+            parts = body[i].split("=", 1)[1].rstrip("\n").split(",", 2) if i >= 0 else ["none", "none", extra]
+            parts[0] = TAB.join(keys_of(parts[0]) + [key])
+            value = ",".join(parts)
+        set_missing(groups, group, action, value, lambda v: True)
+        done.append(f"{key} {action}")
+    return done
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -153,6 +194,10 @@ def main():
         for key, value in keys.items():
             if set_missing(groups, group, key, value, lambda v: v in ("", "none")):
                 changed.append(f"{group.split('][')[-1].rstrip(']')} {key}")
+    extra = cfg / EXTRA_STAMP
+    if style in EXTRA and not extra.exists():
+        changed += add_extra(groups, style)
+        extra.touch()
     if changed or (rc.exists() and not stamp.exists()):
         text = "".join((name + "\n" if name else "") + "".join(body) for name, body in groups)
         rc.write_text(text)

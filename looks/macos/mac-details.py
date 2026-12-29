@@ -351,6 +351,60 @@ def switcher(tree):
             log("Alt+Tab: the Mac's app switcher")
 
 
+RUNNER = """[Desktop Entry]
+# kali-looks: files in Spotlight (spotlight/files-runner), the macOS Tahoe look only
+Name=Files
+Comment=Finds your files by name
+Type=Service
+Icon=system-file-manager
+X-KDE-PluginInfo-Name=kali-looks-files
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=io.github.iiciel.kalilooks.files
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Min-Letter-Count=2
+"""
+
+
+def spotlight(tree):
+    """Spotlight's own window over KRunner (spotlight/), and files without an indexer."""
+    changed = False
+    shutil.rmtree(DATA / "qml/org/kde/krunner", ignore_errors=True)
+    # KRunner's results module with Spotlight behind it, seen by KRunner only
+    system = Path("/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/milou")
+    own = DATA / "qml-krunner/org/kde/milou"
+    if system.is_dir():
+        lines = [l for l in (system / "qmldir").read_text().splitlines() if not l.startswith(("prefer ", "typeinfo ", "linktarget "))]
+        changed |= write(own / "qmldir", "\n".join(lines) + "\n")
+        view = (system / "ResultsView.qml").read_text(encoding="utf-8").rstrip()
+        door = "\n    // kali-looks: Spotlight's window in place of KRunner's\n    SpotlightDoor { list: listView }\n}\n"
+        changed |= write(own / "ResultsView.qml", view[:-1].rstrip() + "\n" + door)
+        changed |= write(own / "ResultDelegate.qml", (system / "ResultDelegate.qml").read_text(encoding="utf-8"))
+        for f in ("Spotlight.qml", "SpotlightDoor.qml"):
+            changed |= write(own / f, (HERE / "spotlight" / f).read_text(encoding="utf-8"))
+        lib = own / "libmilou.so"
+        if not lib.is_symlink():
+            lib.symlink_to(system / "libmilou.so")
+    runner = HERE / "spotlight/files-runner"
+    write(HOME / ".local/share/dbus-1/services/io.github.iiciel.kalilooks.files.service",
+          f"[D-BUS Service]\nName=io.github.iiciel.kalilooks.files\nExec=/usr/bin/python3 {runner}\n")
+    changed |= write(DATA / "mac-names/krunner/dbusplugins/kali-looks-files.desktop", RUNNER)
+    write(Path(tree) / "systemd/user/plasma-krunner.service.d/kali-looks-spotlight.conf",
+          "# kali-looks: Spotlight's window instead of KRunner's\n"
+          f"[Service]\nEnvironment=QML_IMPORT_PATH={DATA / 'qml-krunner'}\n")
+    # Spotlight doesn't list keyboard shortcuts, and KDE's file index is off (files-runner instead)
+    rc = Path(tree) / "krunnerrc"
+    if rc.exists():
+        cfg = KConfig(rc)
+        for plugin in ("krunner_keys", "baloosearch", "helprunner"):
+            if cfg.get(["Plugins"], f"{plugin}Enabled") is None:
+                cfg.set(["Plugins"], f"{plugin}Enabled", "false")
+        cfg.save()
+    if changed:
+        log("Spotlight: Tahoe's window; files, actions and the clipboard in it")
+
+
 # --- Firefox's own menus in the menu bar ---------------------------------------------------
 FIREFOX_PREF = 'user_pref("widget.gtk.global-menu.enabled", true); // kali-looks: File, Edit, View… in the menu bar\n'
 
@@ -371,7 +425,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting

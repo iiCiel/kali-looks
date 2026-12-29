@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""kali-looks: files in Spotlight without an indexer running all day.
+
+A KRunner D-Bus runner, started when Spotlight asks for files and gone a minute after the
+last question. Names come from the system's own daily plocate database, plus a quick look
+through Desktop, Documents and Downloads for files newer than that. Hidden folders and
+code dependencies (node_modules, venv…) are left out, as Spotlight leaves out Library.
+"""
+import datetime
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import Gio, GLib
+
+NAME, IFACE = "io.github.iiciel.kalilooks.files", "org.kde.krunner1"
+HOME = str(Path.home())
+SKIP = re.compile(r"/(\.[^/]*|node_modules|__pycache__|venv|site-packages|build|dist|target|\$RECYCLE\.BIN)(/|$)")
+FRESH = [os.path.join(HOME, d) for d in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")]
+CODE = re.compile(r"\.(js|ts|jsx|tsx|mjs|css|py|pyc|json|map|lock|svg|glb|log|xml|yml|yaml|sh|c|h|cpp|rs|java|class|o)$")
+LIMIT, IDLE = 8, 60
+
+
+def located(words):
+    cmd = ["plocate", "-i", "-e", "-l", "3000", "--"] + words
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, errors="surrogateescape", timeout=1.5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [p for p in out.split("\n") if p.startswith(HOME + "/")]
+
+
+def fresh(words):
+    found, seen = [], 0
+    for root in FRESH:
+        depth = root.count("/") + 3
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d[0] != "." and folder.count("/") < depth and not SKIP.search("/" + d)]
+            seen += len(files)
+            found += [os.path.join(folder, f) for f in files + dirs if all(w in f.lower() for w in words)]
+            if seen > 20000:
+                return found
+    return found
+
+
+def when(stamp):
+    t, today = datetime.datetime.fromtimestamp(stamp), datetime.date.today()
+    clock = t.strftime("%-I:%M %p")
+    days = (today - t.date()).days
+    return (f"Today, {clock}" if days == 0 else f"Yesterday, {clock}" if days == 1
+            else t.strftime("%b %-d, %Y"))
+
+
+def size(n):
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1000 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit in ("bytes", "KB") else f"{n:.1f} {unit}"
+        n /= 1000
+
+
+def search(query):
+    words = query.lower().split()
+    if not words or len(query.strip()) < 2:
+        return []
+    ranked = {}
+    for path in set(located(words)) | set(fresh(words)):
+        name = os.path.basename(path).lower()
+        if SKIP.search(path[len(HOME):]) or not all(w in name for w in words) or name.startswith("."):
+            continue
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        stem = name.rsplit(".", 1)[0]
+        text = " ".join(words)
+        fit = 3 if stem == text or name == text else 2 if name.startswith(words[0]) else 1
+        age = (datetime.datetime.now().timestamp() - st.st_mtime) / 86400
+        own = 1.2 if path.startswith(tuple(d + "/" for d in FRESH)) else 0   # your folders before projects
+        code = 1.2 if CODE.search(name) else 0
+        ranked[path] = (fit + own - code - path.count("/") * 0.12 - min(age, 730) / 730, st)
+    results = []
+    for path, (score, st) in sorted(ranked.items(), key=lambda x: -x[1][0])[:LIMIT]:
+        folder = os.path.isdir(path)
+        kind = "inode/directory" if folder else Gio.content_type_guess(path, None)[0]
+        icon = kind.replace("/", "-") if not folder else "folder"
+        parts = [Gio.content_type_get_description(kind)[:1].upper() + Gio.content_type_get_description(kind)[1:]]
+        parts += [] if folder else [size(st.st_size)]
+        where = os.path.basename(os.path.dirname(path)) if os.path.dirname(path) != HOME else "Home"
+        parts += [when(st.st_mtime), where]
+        results.append((path, os.path.basename(path), icon, 70 if score > 1.2 else 30, max(0.1, min(0.62, 0.2 + score * 0.1)), {
+            "subtext": " · ".join(parts), "category": "Files",
+            "urls": dbus.Array(["file://" + GLib.uri_escape_string(path, "/", True)], signature="s")}))
+    return results
+
+
+class Runner(dbus.service.Object):
+    def __init__(self, loop):
+        super().__init__(dbus.service.BusName(NAME, dbus.SessionBus()), "/runner")
+        self.loop, self.timer = loop, 0
+        self.touch()
+
+    def touch(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add_seconds(IDLE, self.loop.quit)
+
+    @dbus.service.method(IFACE, in_signature="s", out_signature="a(sssida{sv})")
+    def Match(self, query):
+        self.touch()
+        return [tuple(r[:5]) + (dbus.Dictionary(r[5], signature="sv"),) for r in search(str(query))]
+
+    @dbus.service.method(IFACE, out_signature="a(sss)")
+    def Actions(self):
+        self.touch()
+        return [("folder", "Show in Finder", "document-open-folder")]
+
+    @dbus.service.method(IFACE, in_signature="ss")
+    def Run(self, path, action):
+        self.touch()
+        cmd = ["dolphin", "--new-window", "--select", str(path)] if action == "folder" else ["xdg-open", str(path)]
+        subprocess.Popen(["systemd-run", "--user", "--quiet", "--collect", "--", *cmd], start_new_session=True)
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["--test"]:
+        for r in search(" ".join(sys.argv[2:])):
+            print(f"{r[4]:.2f}  {r[1]}  [{r[2]}]  {r[5]['subtext']}")
+        sys.exit()
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    main = GLib.MainLoop()
+    runner = Runner(main)
+    main.run()
