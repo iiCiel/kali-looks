@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -368,6 +369,85 @@ def desktop(tree):
         log("desktop: the Mac's right-click menu, plain alias names")
 
 
+# --- Finder's toolbar ----------------------------------------------------------------------
+TOOLBAR = """<ToolBar noMerge="1" name="mainToolBar">
+        <text context="@title:menu">Main Toolbar</text>
+        <Action name="go_back" />
+        <Action name="go_forward" />
+        <Action name="url_navigators" />
+        <Action name="icons" />
+        <Action name="compact" />
+        <Action name="details" />
+        <Separator name="kali_looks_views" />
+        <Action name="sort" />
+        <Action name="hamburger_menu" />
+        <Action name="toggle_search" />
+    </ToolBar>"""
+
+
+def finder_toolbar():
+    """Back and forward, the folder, the views side by side, sort, more, search: Finder's
+    order. Dolphin keeps its layout inside the program; this look gets an edited copy."""
+    exe = Path("/usr/bin/dolphin")
+    own = DATA / "mac-names/kxmlgui5/dolphin/dolphinui.rc"
+    if not exe.exists():
+        return
+    stamp = f"<!-- kali-looks {int(exe.stat().st_mtime)} {zlib.crc32(TOOLBAR.encode())} 2 -->"
+    if own.exists() and stamp in own.read_text(encoding="utf-8"):
+        return
+    data, at, magic, layout = exe.read_bytes(), -1, b"\x28\xb5\x2f\xfd", None
+    while layout is None and (at := data.find(magic, at + 1)) >= 0:
+        out = subprocess.run(["zstd", "-dc"], input=data[at:at + 100000], capture_output=True).stdout
+        if b'<gui name="dolphin"' in out and b"split_view" in out and b'position="Bottom"' not in out:
+            layout = out.decode("utf-8")
+    if not layout:
+        own.unlink(missing_ok=True)
+        log("Finder: Dolphin's toolbar not found; it stays as it is")
+        return
+    layout, bars = re.subn(r"<ToolBar[^>]*name=\"mainToolBar\".*?</ToolBar>", lambda _: TOOLBAR, layout, count=1, flags=re.S)
+    layout, versions = re.subn(r'(<gui name="dolphin" version=")(\d+)', lambda m: m[1] + str(int(m[2]) + 1), layout, count=1)
+    layout = layout.replace('<ActionProperties scheme="Default">', '<ActionProperties scheme="Default">\n        <Action priority="0" name="sort"/>', 1)
+    if bars and versions and layout.rstrip().endswith("</gui>"):
+        write(own, layout.rstrip() + "\n" + stamp + "\n")
+        log("Finder: the Mac's toolbar")
+
+
+# --- the desktop's own windows (About This Mac, Desktop Folder Settings) ---------------------
+RULE = "kali-looks-desktop-windows"
+
+
+def desktop_windows(tree):
+    """They belong to Finder: no "Plasma" in the menu bar and no icon of their own in the Dock."""
+    rc = Path(tree) / "kwinrulesrc"
+    if not rc.exists():
+        rc.write_text("", encoding="utf-8")
+    cfg = KConfig(rc)
+    rules = [r for r in (cfg.get(["General"], "rules") or "").split(",") if r]
+    if RULE in rules:
+        return
+    for key, value in (("Description", "Desktop windows (kali-looks)"), ("wmclass", "plasmashell"), ("wmclassmatch", "1"),
+                       ("types", "1"), ("skiptaskbar", "true"), ("skiptaskbarrule", "2")):
+        cfg.set([RULE], key, value)
+    cfg.set(["General"], "rules", ",".join(rules + [RULE]))
+    cfg.set(["General"], "count", str(len(rules) + 1))
+    cfg.save()
+    log("desktop windows: Finder's, not Plasma's")
+
+
+# --- System Settings: this look's own themes, and nothing from the Windows looks -----------
+def settings(tree):
+    rc = Path(tree) / "kdeglobals"
+    if not rc.exists():
+        return
+    cfg = KConfig(rc)
+    for key, theme in (("DefaultLightLookAndFeel", "light"), ("DefaultDarkLookAndFeel", "dark")):
+        if cfg.get(["KDE"], key) is None:
+            cfg.set(["KDE"], key, "org.kde.mac-tahoe-liquid-kde." + theme)
+    cfg.set(["KDE Control Module Restrictions"], "kcm_aeroshellsddm", "false")
+    if cfg.save():
+        log("System Settings: Tahoe's light and dark; no AeroShell page")
+
+
 # --- menus: a check mark, not a box ------------------------------------------------------
 CHECK_MARK = "kali-looks-menu-check"
 
@@ -414,13 +494,13 @@ def chevrons(tree):
         ink = "#ffffff" if "Dark" in svg.stem else "#1d1d1f"
         x, parts = -4000 - 800 * s.count(ARROW_MARK), []
         # "tarrow" is the white one Kvantum draws on a colored row
-        for kind, way, state in itertools.product(("arrow", "tarrow"), points, ("normal", "focused", "pressed", "toggled", "disabled")):
+        for kind, way, state in itertools.product(("arrow", "tarrow", "flat-arrow"), points, ("normal", "focused", "pressed", "toggled", "disabled")):
             line, name = points[way], f"{kind}-{way}-{state}"
             if f'id="{name}"' not in s or f'id="old-{name}"' in s:
                 continue
             s = s.replace(f'id="{name}"', f'id="old-{name}"')
             x += 40
-            color = "#ffffff" if kind == "tarrow" or state in ("focused", "toggled") and way == "right" else ink
+            color = "#ffffff" if kind != "arrow" or state in ("focused", "toggled") and way == "right" else ink
             parts.append(f'<g id="{name}" transform="translate({x},0)"><rect width="16" height="16" class="{ARROW_MARK}" style="fill:#ffffff;fill-opacity:0.004" />'
                          f'<polyline points="{line}" style="fill:none;stroke:{color};stroke-opacity:{0.3 if state == "disabled" else 0.75};stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round" /></g>')
         if parts:
@@ -653,7 +733,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, notification_center, lambda: desktop(tree), lambda: menu_checks(tree), lambda: chevrons(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, notification_center, lambda: desktop(tree), finder_toolbar, lambda: desktop_windows(tree), lambda: settings(tree), lambda: menu_checks(tree), lambda: chevrons(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting

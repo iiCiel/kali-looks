@@ -382,6 +382,9 @@ EDITS = [
      '            painter->drawPolyline(QPolygonF{QPointF(x - d, y - 4 * scale), QPointF(x + d, y), QPointF(x - d, y + 4 * scale)});\n'
      '        }\n'
      '        if (!shortcut.isEmpty()) {\n            const QRect shortcutRect'),
+    # About This Mac has one button; the theme's own version line stays under it
+    ("qml/AboutWindow.qml", "                        id: reportButton\n", "                        id: reportButton\n                        visible: false // kali-looks\n"),
+    ("qml/AboutWindow.qml", "                        id: copyButton\n", "                        id: copyButton\n                        visible: false // kali-looks\n"),
     ("CMakeLists.txt", "find_package(PlasmaActivities)\n", "find_package(PlasmaActivities)\nfind_package(PlasmaActivitiesStats REQUIRED)\n"),
     ("CMakeLists.txt", "    PW::LibTaskManager\n    dbusmenuqt\n", "    PW::LibTaskManager\n    Plasma::Activities\n    Plasma::ActivitiesStats\n    dbusmenuqt\n"),
 ]
