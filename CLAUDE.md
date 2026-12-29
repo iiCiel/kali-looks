@@ -14,6 +14,9 @@ for the password themselves (pkexec / sudo popups) when they need root.
    Control Center → **Look** opens Desktop Look (five looks); picking Adventure Tale changes the wallpaper,
    icons and window buttons in about ten seconds, and macOS Tahoe puts the plain look back. With Seasons
    on, `systemctl --user list-timers` shows kali-looks-skin-season.timer.
+   System Settings → Display → Global scale: Apply 125% and the menu bar, Dock and window frames grow
+   in a few seconds without logging out (open apps when they're next opened; 100% puts it back). To make
+   everything smaller than 100%, raise the Resolution instead.
    Windows XP's Internet Explorer: after the first XP login, open
    https://greasyfork.org/scripts/492193 in it and click **Install** (Violentmonkey asks; this is Gplex,
    Google's old look). Then on www.google.com/gplex set Layout **Late 2011-Early 2012** and Gplex Settings

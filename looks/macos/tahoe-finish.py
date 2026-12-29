@@ -8,6 +8,7 @@ step checks first and changes nothing when it's already right.
   tahoe-finish.py --live      once the session is up (after-start)
   tahoe-finish.py --screens   when screens change (kali-looks-tahoe-screens.path)
   tahoe-finish.py --wallpaper when a wallpaper changes (kali-looks-tahoe-wallpaper.path)
+  tahoe-finish.py --scale     when the display scale changes (kali-looks-tahoe-scale.path)
 """
 import json
 import os
@@ -1239,10 +1240,13 @@ def plasma_views_wrong():
         return []
     wrong = []
     bars = set()
+
+    def near(a, b):  # a scale like 110% rounds sizes by a pixel or two
+        return abs(a - b) <= 2
     for name, x, y, w, h, _ in mons:
-        if (x, y, w, h) not in desks:
+        if not any(all(map(near, r, (x, y, w, h))) for r in desks):
             wrong.append(f"{name}: desktop out of place")
-        bar = [r for r in docks if r[0] == x and r[1] == y and r[2] == w]
+        bar = [r for r in docks if near(r[0], x) and near(r[1], y) and near(r[2], w)]
         bars.update(bar)
         if not bar:
             wrong.append(f"{name}: no menu bar")
@@ -1250,9 +1254,78 @@ def plasma_views_wrong():
     others = [r for r in docks if r not in bars]
     if main and others:
         _, x, y, w, h, _ = main
-        if not any(x <= r[0] and r[0] + r[2] <= x + w and y <= r[1] and r[1] + r[3] <= y + h for r in others):
+        if not any(x - 2 <= r[0] and r[0] + r[2] <= x + w + 2 and y - 2 <= r[1]
+                   and r[1] + r[3] <= y + h + 2 for r in others):
             wrong.append("Dock not on the main screen")
     return wrong
+
+
+def session_display():
+    """DISPLAY and XAUTHORITY from KWin's own environment into systemd's: a restart once
+    couldn't start Plasma again after Remote Desktop had taken DISPLAY out of the session
+    (black screen)."""
+    env = process_env("kwin_x11")
+    pairs = [f"{k}={env[k]}" for k in ("DISPLAY", "XAUTHORITY") if env.get(k)]
+    if pairs:
+        subprocess.run(["systemctl", "--user", "set-environment", *pairs], check=False)
+
+
+def process_env(name):
+    """The environment your running <name> was started with ({} when it isn't running)."""
+    pids = subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), name], capture_output=True, text=True).stdout.split()
+    try:
+        raw = Path(f"/proc/{pids[0]}/environ").read_text(errors="replace")
+    except (IndexError, OSError):
+        return {}
+    return dict(kv.split("=", 1) for kv in raw.split("\0") if "=" in kv)
+
+
+def keep_apps_open():
+    """Apps opened by something in the menu bar (System Settings from Control Center, say)
+    run inside Plasma's own service, and systemd closes them with it when Plasma restarts.
+    Move every one that has a window into a unit of its own first."""
+    try:
+        from Xlib import Xatom, display
+        procs = Path("/sys/fs/cgroup" + subprocess.run(
+            ["systemctl", "--user", "show", "-p", "ControlGroup", "--value", "plasma-plasmashell.service"],
+            capture_output=True, text=True).stdout.strip()) / "cgroup.procs"
+        inside = {int(x) for x in procs.read_text().split()}
+        names, parent = {}, {}
+        for pid in inside:
+            try:
+                stat = Path(f"/proc/{pid}/stat").read_text()
+            except OSError:
+                continue
+            names[pid] = stat[stat.index("(") + 1:stat.rindex(")")]
+            parent[pid] = int(stat[stat.rindex(")") + 2:].split()[1])
+        d = display.Display(process_env("kwin_x11").get("DISPLAY"))
+        root = d.screen().root
+        clients = root.get_full_property(d.intern_atom("_NET_CLIENT_LIST"), Xatom.WINDOW)
+        apps = set()
+        for wid in (clients.value if clients else []):
+            try:
+                pid = d.create_resource_object("window", wid).get_full_property(
+                    d.intern_atom("_NET_WM_PID"), Xatom.CARDINAL)
+            except Exception:
+                continue  # closed meanwhile
+            if pid and pid.value[0] in names and names[pid.value[0]] != "plasmashell":
+                apps.add(pid.value[0])
+        d.close()
+        # with everything they started themselves
+        more = True
+        while more:
+            more = {pid for pid in names if parent[pid] in apps} - apps
+            apps |= more
+        if apps:
+            unit = f"app-kali-looks-kept-{min(apps)}.scope"
+            subprocess.run(["busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                            "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))",
+                            unit, "fail", "2", "PIDs", "au", str(len(apps)), *map(str, sorted(apps)),
+                            "Slice", "s", "app.slice", "0"],
+                           check=True, stdout=subprocess.DEVNULL)
+            log("kept open while Plasma restarts: " + ", ".join(sorted({names[a] for a in apps})))
+    except Exception as e:
+        log(f"couldn't check for apps inside Plasma ({e})")
 
 
 RESTARTS = HOME / ".local/share/kali-looks/tahoe-plasma-restarts"
@@ -1260,9 +1333,7 @@ RESTARTS = HOME / ".local/share/kali-looks/tahoe-plasma-restarts"
 
 def restart_plasma():
     """Plasma started again, through its own service. Never more than twice in 10 minutes
-    (a screen that keeps flickering must not keep the desktop restarting). DISPLAY comes
-    from KWin's own environment first: a restart once couldn't start Plasma again after
-    Remote Desktop had taken DISPLAY out of the session (black screen)."""
+    (a screen that keeps flickering must not keep the desktop restarting)."""
     import time
     now = time.time()
     try:
@@ -1274,15 +1345,8 @@ def restart_plasma():
         return False
     RESTARTS.parent.mkdir(parents=True, exist_ok=True)
     RESTARTS.write_text(" ".join(map(str, recent + [now])))
-    kwin = subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), "kwin_x11"], capture_output=True, text=True).stdout.split()
-    if kwin:
-        try:
-            env = dict(kv.split("=", 1) for kv in Path(f"/proc/{kwin[0]}/environ").read_text().split("\0") if "=" in kv)
-        except OSError:
-            env = {}
-        pairs = [f"{k}={env[k]}" for k in ("DISPLAY", "XAUTHORITY") if env.get(k)]
-        if pairs:
-            subprocess.run(["systemctl", "--user", "set-environment", *pairs], check=False)
+    session_display()
+    keep_apps_open()
     subprocess.run(["systemctl", "--user", "restart", "plasma-plasmashell.service"], check=False)
     for _ in range(20):
         time.sleep(1)
@@ -1290,6 +1354,83 @@ def restart_plasma():
             return True
     subprocess.run(["systemctl", "--user", "start", "plasma-plasmashell.service"], check=False)
     return plasma_age() is not None
+
+
+# --- Scale (System Settings > Display) without logging out --------------------------------
+# On X11 a program reads the scale once, when it starts, and Plasma only hands it out at
+# login. So when it changes, do what the login does and start the desktop's own parts
+# again. Apps already open keep their size until they're opened again.
+def scale_factors(text):
+    """{screen: scale} from "eDP=1.25;HDMI-A-0=1.25;", without the screens at 100%."""
+    out = {}
+    for part in (text or "").split(";"):
+        name, _, value = part.rpartition("=")
+        try:
+            if name and abs(float(value) - 1) > 0.001:
+                out[name] = float(value)
+        except ValueError:
+            pass
+    return out
+
+
+def scale_saved():
+    path = HOME / ".config/kdeglobals"
+    try:
+        return KConfig(path).get(["KScreen"], "ScreenScaleFactors", "") or ""
+    except OSError:
+        return ""
+
+
+def scale_live():
+    import time
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        return
+    for _ in range(5):  # again if it was changed once more meanwhile
+        running = process_env("plasmashell")
+        if not running:
+            return
+        if scale_factors(scale_saved()) == scale_factors(running.get("QT_SCREEN_SCALE_FACTORS")):
+            return
+        # settings writes several files: wait until they've been still for a second
+        want = None
+        while want != scale_saved():
+            want = scale_saved()
+            time.sleep(1)
+        if scale_factors(want) == scale_factors(running.get("QT_SCREEN_SCALE_FACTORS")):
+            return
+        percent = round(max(scale_factors(want).values(), default=1) * 100)
+        log(f"display scale is now {percent}%: starting the desktop's own parts again")
+        session_display()
+        screen = {k: v for k, v in running.items() if k in ("DISPLAY", "XAUTHORITY")}
+        env = {**os.environ, **screen, "QT_SCREEN_SCALE_FACTORS": want}
+        # text size for apps that don't use Qt, as Plasma sets it at login
+        try:
+            dpi = int(KConfig(HOME / ".config/kcmfonts").get(["General"], "forceFontDPI", "0") or 0)
+        except (OSError, ValueError):
+            dpi = 0
+        db = subprocess.run(["xrdb", "-query"], capture_output=True, text=True, env=env).stdout
+        kept = "".join(line + "\n" for line in db.splitlines() if not line.startswith("Xft.dpi:"))
+        new = kept + (f"Xft.dpi:\t{dpi}\n" if dpi > 0 else "")
+        if new != db and kept:
+            subprocess.run(["xrdb", "-load"], input=new, text=True, env=env, check=False)
+        # what's started from now on gets the new scale
+        subprocess.run(["dbus-update-activation-environment", "--systemd", "QT_SCREEN_SCALE_FACTORS"],
+                       env=env, check=False)
+        keep_apps_open()
+        for verb, unit in (("restart", "plasma-kwin_x11.service"), ("restart", "plasma-plasmashell.service"),
+                           ("try-restart", "plasma-krunner.service")):
+            subprocess.run(["systemctl", "--user", verb, unit], check=False)
+        for _ in range(20):
+            time.sleep(1)
+            if plasma_age() is not None:
+                break
+        else:
+            subprocess.run(["systemctl", "--user", "start", "plasma-plasmashell.service"], check=False)
+        time.sleep(4)
+        subprocess.run(["notify-send", "-a", "Displays", "-i", "preferences-desktop-display",
+                        f"Display scale is now {percent}%",
+                        "Apps that are already open change size when you quit and open them again."],
+                       env=env, check=False)
 
 
 def screens_live():
@@ -1490,6 +1631,25 @@ Type=oneshot
 ExecStartPre=/bin/sleep 1
 ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --wallpaper
 """,
+        "kali-looks-tahoe-scale.path": """[Unit]
+Description=kali-looks: a new display scale applies without logging out
+
+[Path]
+PathChanged=%h/.config/kdeglobals
+Unit=kali-looks-tahoe-scale.service
+
+[Install]
+WantedBy=default.target
+""",
+        # kdeglobals changes a lot (colors, fonts): no start limit, or systemd gives up on it
+        "kali-looks-tahoe-scale.service": f"""[Unit]
+Description=kali-looks: the new display scale
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --scale
+""",
     }
     for name, text in units.items():
         f = unit_dir / name
@@ -1497,7 +1657,7 @@ ExecStart=/usr/bin/python3 {HERE / 'tahoe-finish.py'} --wallpaper
             f.write_text(text)
             log(f"wrote {name}")
     for unit in ("kali-looks-tahoe-screens.path", "kali-looks-tahoe-wallpaper.path",
-                 "kali-looks-tahoe-dock-shots.service"):
+                 "kali-looks-tahoe-scale.path", "kali-looks-tahoe-dock-shots.service"):
         link = wants / unit
         if not link.exists():
             link.symlink_to("../" + unit)
@@ -1657,11 +1817,14 @@ def main():
     if sys.argv[1:] == ["--wallpaper"]:
         wallpaper_sync()
         return
+    if sys.argv[1:] == ["--scale"]:
+        scale_live()
+        return
     if sys.argv[1:] == ["--live"]:
         # once the session is up: the watchers on, then every screen checked
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
         subprocess.run(["systemctl", "--user", "start", "kali-looks-tahoe-screens.path",
-                        "kali-looks-tahoe-wallpaper.path"], check=False)
+                        "kali-looks-tahoe-wallpaper.path", "kali-looks-tahoe-scale.path"], check=False)
         # after the session's DISPLAY is known: restart picks it up
         subprocess.run(["systemctl", "--user", "restart", "kali-looks-tahoe-dock-shots.service"], check=False)
         screens_live()
