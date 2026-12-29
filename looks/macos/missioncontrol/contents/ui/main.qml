@@ -65,6 +65,12 @@ KWin.SceneEffect {
 
         Keys.onEscapePressed: effect.close()
         Keys.onPressed: event => {
+            // the shortcut that opened it closes it (the effect has the keyboard while it's open)
+            if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
+                effect.close();
+                event.accepted = true;
+                return;
+            }
             if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
                 const at = desktops.indexOf(KWin.Workspace.currentDesktop) + (event.key === Qt.Key_Left ? -1 : 1);
                 if (at >= 0 && at < desktops.length)
@@ -364,6 +370,7 @@ KWin.SceneEffect {
                         }
                         HoverHandler { id: spaceHover }
                         TapHandler {
+                            gesturePolicy: TapHandler.WithinBounds // or the wallpaper behind takes the click too
                             onTapped: {
                                 if (space.current)
                                     effect.close();
@@ -402,7 +409,7 @@ KWin.SceneEffect {
                 Rectangle { anchors.centerIn: parent; width: 18; height: 2.5; radius: 1; color: "#1d1d1f" }
                 Rectangle { anchors.centerIn: parent; width: 2.5; height: 18; radius: 1; color: "#1d1d1f" }
                 HoverHandler { id: plus }
-                TapHandler { onTapped: KWin.Workspace.createDesktop(view.desktops.length, "Desktop " + (view.desktops.length + 1)) }
+                TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: KWin.Workspace.createDesktop(view.desktops.length, "Desktop " + (view.desktops.length + 1)) }
             }
         }
 
