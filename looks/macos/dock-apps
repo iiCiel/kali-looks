@@ -9,7 +9,10 @@
 #
 #   dock-apps list [--dock]  desktop ids of the running apps, one per line
 #                            (--dock: only real apps, the ones the app menu shows)
+#                            and "@login <id>" for each app that opens at login
 #   dock-apps quit <id>    quit that app: all its processes get SIGTERM, as Quit asks
+#   dock-apps login <id>   open that app at login, or stop opening it (a switch)
+#   dock-apps show <id>    show the app in Finder
 set -u
 
 units() {
@@ -24,6 +27,27 @@ id_of() { # id_of <unit>: the desktop id it belongs to (escapes undone)
     *.service) u=${u%.service} ;;
   esac
   systemd-escape -u -- "$u" 2>/dev/null || printf '%s\n' "$u"
+}
+
+AUTOSTART=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+
+app_file() { # app_file <id>: its .desktop file
+  local d f
+  for d in "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.local/share/flatpak/exports/share" \
+      /var/lib/flatpak/exports/share $(tr : ' ' <<<"${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"); do
+    f=$d/applications/$1.desktop
+    [[ -f $f ]] && { printf '%s\n' "$f"; return 0; }
+  done
+  return 1
+}
+
+login_items() {
+  local f
+  for f in "$AUTOSTART"/*.desktop; do
+    [[ -f $f ]] && ! grep -q -E '^(Hidden=true|X-KDE-autostart-enabled=false|X-GNOME-Autostart-enabled=false)' "$f" \
+      && printf '@login %s\n' "$(basename "$f" .desktop)"
+  done
+  return 0
 }
 
 dock_app() { # dock_app <id>: true if it's an app the menu shows (helpers and services aren't)
@@ -45,12 +69,32 @@ case ${1:-} in
     units | while read -r u; do id_of "$u"; done | sort -u | while read -r id; do
       [[ ${2:-} != --dock ]] || dock_app "$id" || continue
       echo "$id"
-    done ;;
+    done
+    [[ ${2:-} != --dock ]] || login_items ;;
+  login)
+    id=${2:-}
+    [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: dock-apps login <desktop id>" >&2; exit 2; }
+    f=$AUTOSTART/$id.desktop
+    if login_items | grep -qxF "@login $id"; then
+      if grep -q '^X-Kali-Looks=login-item' "$f"; then rm -f -- "$f"
+      else sed -i -e '/^Hidden=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nHidden=true/' "$f"; fi
+    elif [[ -f $f ]]; then
+      sed -i -e '/^Hidden=/d' -e '/^X-KDE-autostart-enabled=/d' -e '/^X-GNOME-Autostart-enabled=/d' "$f"
+    else
+      src=$(app_file "$id") || exit 1
+      mkdir -p "$AUTOSTART"
+      sed '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nX-Kali-Looks=login-item/' "$src" > "$f"
+    fi ;;
+  show)
+    id=${2:-}
+    [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: dock-apps show <desktop id>" >&2; exit 2; }
+    src=$(app_file "$id") || exit 1
+    exec dolphin --new-window --select "$src" ;;
   quit)
     id=${2:-}
     [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || { echo "usage: dock-apps quit <desktop id>" >&2; exit 2; }
     mapfile -t mine < <(units | while read -r u; do [[ $(id_of "$u") == "$id" ]] && echo "$u"; done)
     (( ${#mine[@]} )) || exit 1
     systemctl --user stop --no-block -- "${mine[@]}" ;;
-  *) echo "usage: dock-apps list | quit <desktop id>" >&2; exit 2 ;;
+  *) echo "usage: dock-apps list | quit | login | show <desktop id>" >&2; exit 2 ;;
 esac

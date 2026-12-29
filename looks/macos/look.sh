@@ -45,6 +45,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-finder-menu.py" "$MAC_SRC" || warn "Couldn't patch the Finder menu"
   # the bold "Finder" menu opens (About Finder, Settings, Empty Trash, Hide, Show All)
   python3 "$LOOK_DIR/patch-finder-app-menu.py" "$MAC_SRC" || warn "Couldn't patch Finder's own menu"
+  # Apple menu (About This Mac, App Store, Recent Items, Force Quit), app menus, Window menu
+  python3 "$LOOK_DIR/patch-mac-menus.py" "$MAC_SRC" || warn "Couldn't patch the menu bar's menus"
   # menu bar text white over the wallpaper (black over a very light one), as on a Mac
   python3 "$LOOK_DIR/patch-menubar-ink.py" "$MAC_SRC" || warn "Couldn't patch the menu bar colors"
   # Dock icons unchanged under the pointer, names only; menus' shortcuts in Mac symbols
@@ -55,6 +57,8 @@ look_setup() {
   python3 "$LOOK_DIR/patch-dock-ghost.py" "$MAC_SRC" || warn "Couldn't patch the Dock's ghost windows"
   # Running apps keep a Dock icon, a dot and Quit, windows or not (looks dock-apps)
   python3 "$LOOK_DIR/patch-dock-running.py" "$MAC_SRC" || warn "Couldn't patch the Dock's running apps"
+  # a Dock icon's right-click menu as on a Mac (windows, Options, Show All Windows, Hide, Quit)
+  python3 "$LOOK_DIR/patch-dock-menu.py" "$MAC_SRC" || warn "Couldn't patch the Dock's menus"
   # Dock magnification as on a Mac: icons near the pointer grow from the Dock's floor
   python3 "$LOOK_DIR/patch-dock-magnify.py" "$MAC_SRC" || warn "Couldn't patch the Dock's magnification"
   python3 "$LOOK_DIR/patch-shortcut-symbols.py" "$MAC_SRC" || warn "Couldn't patch the menu shortcuts"
@@ -90,6 +94,10 @@ look_setup() {
     || die "The macOS installer failed; see $DATA_DIR/macos-install.log"
   grep -q 'mac-tahoe\|mac\.tahoe' "$LOOK_CFG/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null \
     || die "The macOS layout didn't land in this look's settings; see $DATA_DIR/macos-install.log"
+  # what's installed now is newer than any menu bar or Dock built by user-plugins.sh
+  rm -f "$DATA_DIR"/qt-plugins/plasma/applets/org.kde.mac.tahoe.liquid.*.so
+  # round window corners on X11 too (the installer builds them for Wayland only)
+  "$LOOK_DIR/user-plugins.sh" corners || warn "Couldn't build the round window corners"
   # Menu bar, app colors, wallpaper and lock screen as on a real Tahoe Mac (also runs
   # before every Tahoe session: see before-session)
   python3 "$LOOK_DIR/tahoe-finish.py" "$LOOK_CFG" || warn "Couldn't finish the Tahoe menu bar"

@@ -1864,6 +1864,8 @@ def main():
     finder_names(tree)
     subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "lockscreen.py"), tree])
     look_picker()
+    # the smaller things: Finder first in the Dock, its shelf, shadows, icons, names
+    subprocess.run([sys.executable, str(HERE / "mac-details.py"), tree], check=False)
     storybook(tree)
 
 

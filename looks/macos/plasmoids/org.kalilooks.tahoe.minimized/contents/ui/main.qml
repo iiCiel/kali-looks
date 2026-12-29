@@ -191,10 +191,15 @@ PlasmoidItem {
                     Kirigami.Icon {
                         visible: thumb.visible
                         source: slot.row ? slot.row.icon : ""
-                        width: Math.round(parent.box * 0.4)
-                        height: width
-                        x: thumb.x + thumb.width - width * 0.8
-                        y: thumb.y + thumb.height - height * 0.8
+                        // drawn at full size, then shrunk: the theme's 16 px icons are outlines
+                        readonly property real side: Math.round(parent.box * 0.4)
+                        width: 64
+                        height: 64
+                        smooth: true
+                        transformOrigin: Item.TopLeft
+                        scale: side / 64
+                        x: thumb.x + thumb.width - side * 0.8
+                        y: thumb.y + thumb.height - side * 0.8
                     }
                     // no picture (yet): the app's icon
                     Kirigami.Icon {

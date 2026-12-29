@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""kali-looks: the Mac's Empty Trash question, then empties it."""
+import os
+import subprocess
+import sys
+
+os.environ.pop("QT_QPA_PLATFORMTHEME", None)
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QIcon, QKeySequence, QShortcut  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout  # noqa: E402
+
+PILL = "QPushButton{{background:{bg};color:{fg};border:none;border-radius:14px;min-height:28px;font-weight:500;}}" \
+       "QPushButton:pressed{{background:{down};}}"
+
+app = QApplication(sys.argv)
+app.setApplicationName("Finder")
+app.setDesktopFileName("org.kde.dolphin")
+box = QDialog()
+box.setWindowTitle(" ")
+box.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+box.setFixedWidth(260)
+col = QVBoxLayout(box)
+col.setContentsMargins(18, 18, 18, 16)
+col.setSpacing(10)
+pic = QLabel()
+pic.setPixmap(QIcon.fromTheme("user-trash-full").pixmap(56, 56))
+col.addWidget(pic)
+ask = QLabel("Are you sure you want to permanently erase the items in the Trash?")
+ask.setWordWrap(True)
+ask.setStyleSheet("font-weight:700;")
+col.addWidget(ask)
+note = QLabel("You can’t undo this action.")
+col.addWidget(note)
+row = QHBoxLayout()
+row.setSpacing(8)
+cancel, erase = QPushButton("Cancel"), QPushButton("Empty Trash")
+cancel.setStyleSheet(PILL.format(bg="rgba(120,120,128,46)", fg="palette(text)", down="rgba(120,120,128,90)"))
+erase.setStyleSheet(PILL.format(bg="#007aff", fg="white", down="#0062cc"))
+cancel.clicked.connect(box.reject)
+erase.clicked.connect(box.accept)
+erase.setDefault(True)
+row.addWidget(cancel)
+row.addWidget(erase)
+col.addLayout(row)
+QShortcut(QKeySequence(Qt.Key.Key_Escape), box, activated=box.reject)
+if "--ask-only" in sys.argv:
+    sys.exit(box.exec())
+if box.exec() == QDialog.DialogCode.Accepted:
+    subprocess.run(["ktrash6", "--empty"], check=False)

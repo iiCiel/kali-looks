@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""kali-looks: the smaller things that set a real macOS 26 Tahoe apart, each checked
+against screenshots of the real thing (512pixels.net's Aqua Screenshot Library).
+
+  Dock      Finder first, always; a frosted shelf you can see; no speaker badges;
+            the Trash's menu is Open and Empty Trash…
+  menus     a check mark beside what's on, not a box
+  apps      by their Mac names: Terminal, Photos, Preview, Activity Monitor…
+  windows   all four corners round (on X11 too) and the Mac's soft shadow
+  icons     every app icon in Tahoe's rounded square; aliases with an arrow, not italics
+
+  mac-details.py <look config tree>     before every macOS Tahoe session, and after setup
+Every step checks first and changes nothing when it's already right.
+"""
+import gzip
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+DATA = HOME / ".local/share/kali-looks"
+PLASMOIDS = HOME / ".local/share/plasma/plasmoids"
+spec = importlib.util.spec_from_file_location("tahoe_finish", HERE / "tahoe-finish.py")
+tahoe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tahoe)
+KConfig, TAHOE, ICONTASKS = tahoe.KConfig, tahoe.TAHOE, tahoe.ICONTASKS
+APPLETS = "plasma-org.kde.plasma.desktop-appletsrc"
+FINDER = "applications:org.kde.dolphin.desktop"
+APPS = "applications:org.kde.mac-tahoe-liquid-kde.apps.desktop"
+
+
+def log(msg):
+    print(f"mac-details: {msg}")
+
+
+def write(path, text, mode=None):
+    path = Path(path)
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    if mode:
+        path.chmod(mode)
+    return True
+
+
+def programs():
+    """the Mac windows the menus open"""
+    for name in ("force-quit", "empty-trash", "app-store"):
+        dst = HOME / ".local/bin" / f"kali-looks-{name}"
+        if write(dst, (HERE / name).read_text(encoding="utf-8"), 0o755):
+            log(f"installed {dst.name}")
+    write(HOME / ".local/share/applications/kali-looks-force-quit.desktop",
+          "[Desktop Entry]\nType=Application\nName=Force Quit Applications\nIcon=process-stop\n"
+          f"Exec={HOME}/.local/bin/kali-looks-force-quit\nNoDisplay=true\nStartupNotify=false\n")
+
+
+def dock(tree):
+    path = Path(tree) / APPLETS
+    if not path.exists():
+        return
+    cfg = KConfig(path)
+    for cid in cfg.children("Containments"):
+        for a in cfg.children("Containments", str(cid), "Applets"):
+            c = ["Containments", str(cid), "Applets", str(a)]
+            if cfg.get(c, "plugin") != ICONTASKS:
+                continue
+            c += ["Configuration", "General"]
+            pins = [p for p in (cfg.get(c, "launchers", "") or "").split(",") if p]
+            if pins:
+                # Finder can't be taken out of a Mac's Dock; Apps comes right after it
+                # (the Dock itself writes Finder's pin as preferred://filemanager)
+                finder = [p for p in pins if p in (FINDER, "preferred://filemanager")][:1] or [FINDER]
+                rest = [p for p in pins if p not in (FINDER, "preferred://filemanager")]
+                rest.sort(key=lambda p: p != APPS)
+                cfg.set(c, "launchers", ",".join(finder + rest))
+            cfg.set(c, "indicateAudioStreams", "false")
+    if cfg.save():
+        log("Dock: Finder first, no speaker badges")
+
+
+# How solid the Dock's frosted shelf is. The Tahoe Shell's settings change the theme's plain
+# panel tiles, but a Dock at the bottom is drawn with the "south" ones, which it leaves at
+# 1.5%: no shelf to see. (Its generator copies this file for the Dock, so it runs after.)
+SHELF = {"Light": 0.32, "Dark": 0.24}
+
+
+def south_tiles(svg, opacity):
+    """every south-* tile's fill at this opacity"""
+    out, depth, inside = [], 0, False
+    for line in svg.splitlines(keepends=True):
+        # the tiles are top-level groups (or a plain rect) named south-<tile>
+        if re.search(r'id="south-(?!hint|mask|active)', line):
+            inside = True
+            depth = 0
+        if inside:
+            line = re.sub(r"(?<![-\w])opacity:(?:0?\.\d+)(?=;fill:#(?:ffffff|000000))", f"opacity:{opacity}", line)
+            depth += len(re.findall(r"<g\b", line)) - line.count("</g>")
+            if depth <= 0:
+                inside = False
+        out.append(line)
+    return "".join(out)
+
+
+def dock_shelf(tree):
+    themes = HOME / ".local/share/plasma/desktoptheme"
+    changed = False
+    for mode, opacity in SHELF.items():
+        path = themes / f"MacTahoeLiquidKde-{mode}/widgets/panel-background.svgz"
+        if not path.exists():
+            continue
+        svg = gzip.open(path).read().decode("utf-8")
+        new = south_tiles(svg, opacity)
+        if new != svg:
+            path.write_bytes(gzip.compress(new.encode("utf-8"), mtime=0))
+            changed = True
+    kwinrc = Path(tree) / "kwinrc"
+    script = tahoe.GLASS_SCRIPT
+    if not changed or not kwinrc.exists() or not script.exists():
+        return
+    materials = KConfig(kwinrc).get(["Effect-liquidglass"], "ComponentMaterials", "")
+    r = subprocess.run([sys.executable, str(script), "--apply"], input=materials, capture_output=True,
+                       text=True, env=dict(os.environ, XDG_CONFIG_HOME=str(tree)), timeout=120)
+    for cache in (HOME / ".cache").glob("plasma_theme_MacTahoeLiquidKde*.kcache"):
+        cache.unlink(missing_ok=True)
+    (HOME / ".cache/ksvg-elements").unlink(missing_ok=True)
+    log("Dock: frosted shelf" if r.returncode == 0 else "Dock: shelf not changed: " + (r.stderr or r.stdout).strip()[:300])
+
+
+MENU_MARK = "kali-looks: Dock item menu"
+# Plasma adds its own entries to every widget's menu; a Mac's Dock items don't have them.
+# The Dock's divider still offers them (Configure, Edit Widgets…, Show Panel Configuration).
+MENU_TAIL = """    function plasmaActions(show: bool): void {
+        const theirs = [Plasmoid.internalAction("configure"), Plasmoid.internalAction("alternatives"), Plasmoid.internalAction("remove"),
+                        Plasmoid.containment?.internalAction("configure"), Plasmoid.containment?.internalAction("add widgets")];
+        theirs.forEach(action => { if (action) { action.visible = show; action.enabled = show; } });
+    }
+    Connections {
+        target: Plasmoid
+        function onContextualActionsAboutToShow() { root.plasmaActions(false); giveBack.restart(); }
+    }
+    Timer { id: giveBack; interval: 1500; onTriggered: root.plasmaActions(true) }
+"""
+DOCK_MENUS = {
+    "trashcan": f"""    // {MENU_MARK}: Open and Empty Trash…, as on a Mac
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {{
+            text: i18n("Open")
+            onTriggered: Plasmoid.activated()
+        }},
+        PlasmaCore.Action {{ isSeparator: true }},
+        PlasmaCore.Action {{
+            text: i18n("Empty Trash…")
+            enabled: root.hasContents && !root.emptying
+            onTriggered: executable.exec("\\"$HOME/.local/bin/kali-looks-empty-trash\\"")
+        }}
+    ]
+""",
+    "downloads": f"""    // {MENU_MARK}: Open “Downloads”, as on a Mac
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {{
+            text: i18n("Open “Downloads”")
+            onTriggered: openDownloads.trigger()
+        }}
+    ]
+""",
+}
+
+
+def dock_menus():
+    for name, menu in DOCK_MENUS.items():
+        qml = PLASMOIDS / (TAHOE + name) / "contents/ui/main.qml"
+        if not qml.exists() or MENU_MARK in (s := qml.read_text()):
+            continue
+        n, count = re.subn(r"    Plasmoid\.contextualActions: \[(?:[^\n\]]*\]\n|\n.*?\n    \]\n)", lambda _: menu + MENU_TAIL, s, count=1, flags=re.S)
+        if count == 1 and "id: root\n" in s:
+            qml.write_text(n)
+            log(f"Dock: {name}'s menu")
+        else:
+            log(f"Dock: {name} changed upstream; its menu is Plasma's")
+
+
+# --- menus: a check mark, not a box ------------------------------------------------------
+CHECK_MARK = "kali-looks-menu-check"
+
+
+def menu_checks(tree):
+    """A Mac menu puts a plain check mark beside what's on and nothing beside what's off;
+    the theme drew check boxes and radio buttons there."""
+    for svg in sorted((Path(tree) / "Kvantum").glob("*/*.svg")):
+        s = svg.read_text(encoding="utf-8")
+        if CHECK_MARK in s or 'id="menu-checkbox-checked-focused"' not in s:
+            continue
+        ink = "#ffffff" if "Dark" in svg.stem else "#1d1d1f"
+        x = -2000
+
+        def element(name, color):
+            nonlocal x
+            x += 40
+            check = (f'<path d="m {x + 3.6},8.4 3,3.5 5.6,-8" style="fill:none;stroke:{color};stroke-width:1.7;'
+                     f'stroke-linecap:round;stroke-linejoin:round" />' if color else "")
+            return (f'<g id="{name}"><rect x="{x}" y="0" width="16" height="16" class="{CHECK_MARK}" '
+                    f'style="fill:#ffffff;fill-opacity:0.004" />{check}</g>')
+        new = s
+        parts = []
+        for kind in ("checkbox", "radio"):
+            for state, color in (("normal", None), ("focused", None), ("checked-normal", ink), ("checked-focused", "#ffffff")):
+                name = f"menu-{kind}-{state}"
+                if f'id="{name}"' not in new:
+                    continue
+                new = new.replace(f'id="{name}"', f'id="old-{name}"')
+                parts.append(element(name, color))
+        end = new.rindex("</")
+        svg.write_text(new[:end] + "\n".join(parts) + "\n" + new[end:], encoding="utf-8")
+        log(f"menus: check marks in {svg.stem}")
+
+
+# --- apps by their Mac names -------------------------------------------------------------
+# The icon theme already draws these as their Mac counterparts. The names only apply in this
+# look: the entries sit in the look's own folder, first in XDG_DATA_DIRS for its session.
+NAMES = {
+    "org.kde.konsole": "Terminal", "org.kde.gwenview": "Photos", "mpv": "QuickTime Player",
+    "firefox-esr": "Firefox", "xfce4-taskmanager": "Activity Monitor", "org.kde.okular": "Preview",
+    "org.kde.kate": "TextEdit", "org.kde.spectacle": "Screenshot", "mate-calc": "Calculator",
+    "org.gnome.DiskUtility": "Disk Utility", "org.kde.kinfocenter": "System Information",
+    "org.kde.plasma.emojier": "Emoji & Symbols",
+}
+NAMES_ENV = """# kali-looks: apps by their Mac names (mac-details.py), in the macOS Tahoe look only
+case ":$XDG_DATA_DIRS:" in
+  *":{data}:"*) ;;
+  *) export XDG_DATA_DIRS="{data}:${{XDG_DATA_DIRS:-/usr/local/share:/usr/share}}" ;;
+esac
+"""
+
+
+def app_names(tree):
+    data = DATA / "mac-names"
+    changed = False
+    for app, name in NAMES.items():
+        system, own = Path(f"/usr/share/applications/{app}.desktop"), data / f"applications/{app}.desktop"
+        if not system.exists():
+            if own.exists():
+                own.unlink()
+                changed = True
+            continue
+        lines, group = [], ""
+        for line in system.read_text(encoding="utf-8").splitlines():
+            if line.startswith("["):
+                group = line
+            if group == "[Desktop Entry]":
+                if re.match(r"Name\[[^\]]+\]=", line):
+                    continue
+                if line.startswith("Name="):
+                    line = f"Name={name}\nX-KDE-Keywords={line[5:]}"
+                elif line.startswith("X-KDE-Keywords="):
+                    continue
+            lines.append(line)
+        changed |= write(own, f"# kali-looks: made from {system}\n" + "\n".join(lines) + "\n")
+    write(Path(tree) / "plasma-workspace/env/kali-looks-names.sh", NAMES_ENV.format(data=data))
+    if changed:
+        log("apps: Mac names (Terminal, Photos, Preview, Activity Monitor…)")
+
+
+def windows(tree):
+    subprocess.run([sys.executable, str(HERE / "window-shadows.py")], check=False)
+    units = Path(tree) / "systemd/user"
+    plugins = DATA / "qt-plugins"
+    drop = ("# kali-looks: this look's own builds (X11 round corners, the menu bar, the Dock) come first\n"
+            f"[Service]\nEnvironment=QT_PLUGIN_PATH={plugins}\n")
+    for unit in ("plasma-kwin_x11.service", "plasma-plasmashell.service"):
+        old = units / f"{unit}.d/kali-looks-corners.conf"
+        old.unlink(missing_ok=True)
+        if write(units / f"{unit}.d/kali-looks-plugins.conf", drop):
+            log(f"{unit} loads kali-looks' own plugins")
+
+
+def icons():
+    subprocess.run([sys.executable, str(HERE / "squircle-icons.py")], check=False, stderr=subprocess.DEVNULL)
+
+
+# --- Firefox's own menus in the menu bar ---------------------------------------------------
+FIREFOX_PREF = 'user_pref("widget.gtk.global-menu.enabled", true); // kali-looks: File, Edit, View… in the menu bar\n'
+
+
+def firefox_menus():
+    """Firefox can hand its menus to the desktop's menu bar, but ships with that off."""
+    for root in (HOME / ".mozilla/firefox", HOME / ".config/mozilla/firefox"):
+        for prefs in root.glob("*/prefs.js"):
+            user = prefs.with_name("user.js")
+            text = user.read_text(encoding="utf-8") if user.exists() else ""
+            if "widget.gtk.global-menu.enabled" in text:
+                continue
+            user.write_text(text + ("" if not text or text.endswith("\n") else "\n") + FIREFOX_PREF, encoding="utf-8")
+            log(f"Firefox: its menus in the menu bar ({prefs.parent.name}), from its next start")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    tree = sys.argv[1]
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, lambda: windows(tree), icons):
+        try:
+            step()
+        except Exception as e:  # never stops the session from starting
+            log(f"a step failed: {e!r}")
+
+
+if __name__ == "__main__":
+    main()

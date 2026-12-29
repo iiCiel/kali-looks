@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""kali-looks: Force Quit Applications, as on a Mac (Apple menu, or Option-Command-Escape).
+
+Lists the running apps; Force Quit ends the one you pick after asking, Finder gets
+Relaunch. An app that stopped answering shows as "(Not Responding)" in red.
+"""
+import os
+import re
+import signal
+import subprocess
+import sys
+
+from PyQt6.QtCore import QSize, Qt, QTimer
+from PyQt6.QtGui import QColor, QIcon, QKeySequence, QShortcut
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
+from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                             QMessageBox, QPushButton, QVBoxLayout, QWidget)
+
+SKIP = {"plasmashell", "kwin_x11", "krunner", "ksmserver", "xdg-desktop-portal-kde", "kali-looks-force-quit"}
+FINDER = "dolphin"
+
+
+def out(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def desktop_entry(wm_class):
+    """(name, icon) from the app's .desktop file, by file name or StartupWMClass"""
+    dirs = [os.path.expanduser("~/.local/share")] + os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    want = wm_class.lower()
+    for base in dirs:
+        folder = os.path.join(base, "applications")
+        if not os.path.isdir(folder):
+            continue
+        for entry in os.listdir(folder):
+            if not entry.endswith(".desktop"):
+                continue
+            stem = entry[:-8].lower()
+            named = stem == want or stem.split(".")[-1] == want
+            try:
+                text = open(os.path.join(folder, entry), encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            m = re.search(r"^StartupWMClass=(.*)$", text, re.M)
+            if named or (m and m[1].strip().lower() == want):
+                name = re.search(r"^Name=(.*)$", text, re.M)
+                icon = re.search(r"^Icon=(.*)$", text, re.M)
+                return (name[1].strip() if name else wm_class, icon[1].strip() if icon else "")
+    return wm_class, ""
+
+
+def running_apps():
+    """one entry per app with a window: pid, name, icon"""
+    ids = re.findall(r"0x[0-9a-f]+", out("xprop", "-root", "_NET_CLIENT_LIST"))
+    apps = {}
+    for wid in ids:
+        props = out("xprop", "-id", wid, "_NET_WM_PID", "WM_CLASS", "_NET_WM_WINDOW_TYPE")
+        pid = re.search(r"_NET_WM_PID\(CARDINAL\) = (\d+)", props)
+        cls = re.search(r'WM_CLASS\(STRING\) = "[^"]*", "([^"]*)"', props)
+        if not pid or not cls or re.search(r"_TYPE_(DESKTOP|DOCK)", props) or cls[1].lower() in SKIP:
+            continue
+        apps.setdefault(cls[1], int(pid[1]))
+    if FINDER not in {c.lower() for c in apps}:
+        apps[FINDER] = 0
+    return sorted(((pid, cls) for cls, pid in apps.items()), key=lambda a: desktop_entry(a[1])[0].lower())
+
+
+def stuck(pid):
+    """state D (blocked in the kernel) or T (stopped): it can't answer"""
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] in "DT"
+    except (OSError, IndexError):
+        return False
+
+
+class ForceQuit(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Force Quit Applications")
+        self.setFixedSize(400, 372)
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowTitleHint | Qt.WindowType.WindowCloseButtonHint
+                            | Qt.WindowType.WindowStaysOnTopHint)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(20, 14, 20, 20)
+        box.setSpacing(12)
+        self.hint = QLabel("If an app doesn’t respond for a while, select its name and click Force Quit.")
+        self.hint.setWordWrap(True)
+        box.addWidget(self.hint)
+        self.list = QListWidget()
+        self.list.setIconSize(QSize(18, 18))
+        self.list.currentItemChanged.connect(self.picked)
+        self.list.itemDoubleClicked.connect(self.quit)
+        box.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        note = QLabel("You can open this window by\npressing Option-Command-Escape.")
+        note.setStyleSheet("color: palette(placeholder-text);")
+        row.addWidget(note, 1)
+        self.button = QPushButton("Force Quit")
+        self.button.setDefault(True)
+        self.button.clicked.connect(self.quit)
+        row.addWidget(self.button)
+        box.addLayout(row)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self.close)
+        # blue selection and default button whether or not the window is in front, as on a Mac
+        self.list.setStyleSheet("QListWidget{border:1px solid rgba(0,0,0,40);background:palette(base);}"
+                                "QListWidget::item{padding:4px 6px;}"
+                                "QListWidget::item:selected{background:#0063e1;color:white;border-radius:5px;}")
+        self.button.setStyleSheet("QPushButton{background:#007aff;color:white;border:none;border-radius:13px;"
+                                  "padding:5px 16px;min-height:16px;}QPushButton:pressed{background:#0062cc;}"
+                                  "QPushButton:disabled{background:rgba(120,120,128,60);color:rgba(120,120,128,160);}")
+        self.shown = None
+        self.refresh()
+        self.timer = QTimer(self, interval=1500, timeout=self.refresh)
+        self.timer.start()
+
+    def refresh(self):
+        apps = [(pid, cls, pid and stuck(pid)) for pid, cls in running_apps()]
+        if apps == self.shown:
+            return
+        self.shown = apps
+        keep = self.list.currentItem().data(Qt.ItemDataRole.UserRole)[1] if self.list.currentItem() else None
+        self.list.clear()
+        for pid, cls, hung in apps:
+            name, icon = desktop_entry(cls) if cls.lower() != FINDER else ("Finder", "system-file-manager")
+            image = QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon, QIcon.fromTheme("application-x-executable"))
+            item = QListWidgetItem(image, name + (" (Not Responding)" if hung else ""))
+            if hung:
+                item.setForeground(QColor("#d70015"))
+            item.setData(Qt.ItemDataRole.UserRole, (pid, cls, name))
+            self.list.addItem(item)
+            if cls == keep:
+                self.list.setCurrentItem(item)
+        if not self.list.currentItem():
+            self.list.setCurrentRow(0)
+
+    def picked(self, item, _=None):
+        self.button.setEnabled(item is not None)
+        if item:
+            self.button.setText("Relaunch" if item.data(Qt.ItemDataRole.UserRole)[1].lower() == FINDER else "Force Quit")
+
+    def quit(self, *_):
+        item = self.list.currentItem()
+        if not item:
+            return
+        pid, cls, name = item.data(Qt.ItemDataRole.UserRole)
+        finder = cls.lower() == FINDER
+        box = QMessageBox(self)
+        box.setIconPixmap(item.icon().pixmap(56, 56))
+        box.setText(f"Do you want to {'relaunch' if finder else 'force'} {name}{'' if finder else ' to quit'}?")
+        box.setInformativeText("" if finder else "You will lose any unsaved changes.")
+        box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        yes = box.addButton("Relaunch" if finder else "Force Quit", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(yes)
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        if pid:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if finder:
+            subprocess.Popen(["kstart", "--application", "org.kde.dolphin"], start_new_session=True)
+        QTimer.singleShot(400, self.refresh)
+
+
+def main():
+    os.environ.pop("QT_QPA_PLATFORMTHEME", None)
+    app = QApplication(sys.argv)
+    app.setApplicationName("kali-looks-force-quit")
+    app.setApplicationDisplayName("Force Quit Applications")
+    app.setDesktopFileName("kali-looks-force-quit")
+    app.setWindowIcon(QIcon.fromTheme("process-stop"))
+    name = f"kali-looks-force-quit-{os.getuid()}"
+    other = QLocalSocket()
+    other.connectToServer(name)
+    if other.waitForConnected(200):   # already open: bring it forward
+        return 0
+    QLocalServer.removeServer(name)
+    server = QLocalServer()
+    server.listen(name)
+    window = ForceQuit()
+    window.show()
+
+    def forward():
+        server.nextPendingConnection()
+        window.raise_()
+        window.activateWindow()
+    server.newConnection.connect(forward)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

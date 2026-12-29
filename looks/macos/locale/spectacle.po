@@ -1,0 +1,13 @@
+# kali-looks: window titles by the apps' Mac names (mac-details.py names the apps themselves).
+# "en_KL" English variant, macOS Tahoe look only.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Spectacle"
+msgstr "Screenshot"
+
+msgctxt "@title"
+msgid "Spectacle"
+msgstr "Screenshot"
