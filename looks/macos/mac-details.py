@@ -14,6 +14,7 @@ Every step checks first and changes nothing when it's already right.
 """
 import gzip
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -270,8 +271,9 @@ def windows(tree):
     subprocess.run([sys.executable, str(HERE / "window-shadows.py")], check=False)
     units = Path(tree) / "systemd/user"
     plugins = DATA / "qt-plugins"
-    drop = ("# kali-looks: this look's own builds (X11 round corners, the menu bar, the Dock) come first\n"
-            f"[Service]\nEnvironment=QT_PLUGIN_PATH={plugins}\n")
+    drop = ("# kali-looks: this look's own builds (X11 round corners, the menu bar, the Dock, the volume\n"
+            "# display) come first\n"
+            f"[Service]\nEnvironment=QT_PLUGIN_PATH={plugins}\nEnvironment=QML_IMPORT_PATH={DATA / 'qml'}\n")
     for unit in ("plasma-kwin_x11.service", "plasma-plasmashell.service"):
         old = units / f"{unit}.d/kali-looks-corners.conf"
         old.unlink(missing_ok=True)
@@ -281,6 +283,72 @@ def windows(tree):
 
 def icons():
     subprocess.run([sys.executable, str(HERE / "squircle-icons.py")], check=False, stderr=subprocess.DEVNULL)
+
+
+def volume_display():
+    """Volume and brightness under the menu bar's right end, as in Tahoe (osd/)."""
+    system = Path("/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/plasma/workspace/osd")
+    own = DATA / "qml/org/kde/plasma/workspace/osd"
+    lib = system / "libplasmashell_osd.so"
+    if not lib.exists():
+        shutil.rmtree(own, ignore_errors=True)     # Plasma changed: its own display then
+        return
+    changed = False
+    for f in ("qmldir", "Osd.qml", "OsdItem.qml"):
+        changed |= write(own / f, (HERE / "osd" / f).read_text(encoding="utf-8"))
+    for link, target in ((own / lib.name, lib),
+                         (own / "symbols", PLASMOIDS / (TAHOE + "controlcenter") / "contents/ui/symbols")):
+        if not link.is_symlink() or os.readlink(link) != str(target):
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+            changed = True
+    if changed:
+        log("volume and brightness display: under the menu bar, as in Tahoe")
+
+
+SWITCHER = "org.kalilooks.tahoe.switcher"
+
+
+def app_table():
+    """window class -> [name, icon] for every app, by desktop id and StartupWMClass"""
+    table = {}
+    dirs = [DATA / "mac-names", HOME / ".local/share", HOME / ".local/share/flatpak/exports/share",
+            Path("/var/lib/flatpak/exports/share"), Path("/usr/local/share"), Path("/usr/share")]
+    for base in dirs:
+        for entry in sorted((base / "applications").glob("*.desktop")):
+            text = entry.read_text(encoding="utf-8", errors="replace").split("\n[Desktop Action", 1)[0]
+            name = re.search(r"(?m)^Name=(.+)$", text)
+            icon = re.search(r"(?m)^Icon=(.+)$", text)
+            if not name or re.search(r"(?m)^Hidden=true", text):
+                continue
+            wm = re.search(r"(?m)^StartupWMClass=(.+)$", text)
+            app = [name[1].strip(), icon[1].strip() if icon else ""]
+            keys = [entry.stem] + ([wm[1].strip()] if wm else [])
+            if not re.search(r"(?m)^NoDisplay=true", text):
+                keys.append(entry.stem.split(".")[-1])
+            for key in keys:
+                table.setdefault(key.lower(), app)
+    return table
+
+
+def switcher(tree):
+    """Alt+Tab as a Mac's Command-Tab: apps, not windows (switcher/)."""
+    changed = False
+    # KWin on X11 keeps its own data folder; Wayland's and older ones use "kwin"
+    for kind in ("kwin-x11", "kwin-wayland", "kwin"):
+        own = HOME / ".local/share" / kind / "tabbox" / SWITCHER
+        for f in ("metadata.json", "contents/ui/main.qml"):
+            changed |= write(own / f, (HERE / "switcher" / f).read_text(encoding="utf-8"))
+        write(own / "contents/ui/apps.js", ".pragma library\nvar byClass = " + json.dumps(app_table(), ensure_ascii=False, sort_keys=True) + ";\n")
+    kwinrc = Path(tree) / "kwinrc"
+    if kwinrc.exists():
+        cfg = KConfig(kwinrc)
+        if cfg.get(["TabBox"], "LayoutName") is None or changed:
+            for key, value in (("LayoutName", SWITCHER), ("ApplicationsMode", "1"), ("HighlightWindows", "false"),
+                               ("ShowTabBox", "true"), ("DesktopMode", "0")):
+                cfg.set(["TabBox"], key, value)
+        if cfg.save():
+            log("Alt+Tab: the Mac's app switcher")
 
 
 # --- Firefox's own menus in the menu bar ---------------------------------------------------
@@ -303,7 +371,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting

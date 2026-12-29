@@ -35,8 +35,8 @@ sys.path.insert(0, sys.argv[1])
 from rounded_corners_compat import apply
 apply(Path(sys.argv[2]))
 PY
-  cmake -S "$dir/src" -B "$dir/build" -DKWIN_X11=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$dir/log"
-  nice cmake --build "$dir/build" -j"$jobs" >>"$dir/log"
+  cmake -S "$dir/src" -B "$dir/build" -DKWIN_X11=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$dir/log" 2>&1
+  nice cmake --build "$dir/build" -j"$jobs" >>"$dir/log" 2>&1
   install -Dm755 "$dir/build/bin/kwin-x11/effects/plugins/kwin4_effect_shapecorners.so" \
     "$OUT/kwin-x11/effects/plugins/kwin4_effect_shapecorners.so"
   echo "round corners for X11: built"
@@ -45,8 +45,8 @@ PY
 menus() {
   local p=$SRC/src/offline/plasmoids id
   for id in globalmenu taskmanager; do
-    cmake -S "$p/org.kde.mac.tahoe.liquid.$id" -B "$WORK/$id" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$WORK/$id.log"
-    nice cmake --build "$WORK/$id" -j"$jobs" >>"$WORK/$id.log"
+    cmake -S "$p/org.kde.mac.tahoe.liquid.$id" -B "$WORK/$id" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr >"$WORK/$id.log" 2>&1
+    nice cmake --build "$WORK/$id" -j"$jobs" >>"$WORK/$id.log" 2>&1
     install -Dm755 "$WORK/$id/bin/plasma/applets/org.kde.mac.tahoe.liquid.$id.so" \
       "$OUT/plasma/applets/org.kde.mac.tahoe.liquid.$id.so"
   done

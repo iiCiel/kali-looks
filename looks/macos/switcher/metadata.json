@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Description": "macOS Tahoe's app switcher: the running apps' icons, the chosen one's name",
+        "Id": "org.kalilooks.tahoe.switcher",
+        "License": "GPL-3.0-or-later",
+        "Name": "macOS App Switcher"
+    },
+    "X-Plasma-API": "declarativeappletscript"
+}
