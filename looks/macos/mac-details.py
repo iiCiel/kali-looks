@@ -14,6 +14,7 @@ Every step checks first and changes nothing when it's already right.
 """
 import gzip
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -247,6 +248,126 @@ def notification_center():
         log(f"Notification Center: {qml.name}")
 
 
+# --- the desktop's own menu, and aliases' names ---------------------------------------------
+DESKTOP_MENU = """    // kali-looks: the Mac's desktop menu
+    Support.DataSource {
+        id: finder
+        engine: "executable"
+        onNewData: source => disconnectSource(source)
+    }
+    PlasmaCore.Action {
+        id: newFolderAction
+        text: i18n("New Folder")
+        icon.name: "folder-new"
+        onTriggered: finder.connectSource("cd \\"$(xdg-user-dir DESKTOP)\\" && n='untitled folder' && i=2 && while [ -e \\"$n\\" ]; do n=\\"untitled folder $i\\"; i=$((i+1)); done && mkdir \\"$n\\"")
+    }
+    PlasmaCore.Action {
+        id: infoAction
+        text: i18n("Get Info")
+        icon.name: "documentinfo"
+        onTriggered: finder.connectSource("gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1 --method org.freedesktop.FileManager1.ShowItemProperties \\"['file://$(xdg-user-dir DESKTOP)']\\" '' && sleep 0.4 && wmctrl -a 'Properties for'")
+    }
+    PlasmaCore.Action {
+        id: wallpaperAction
+        text: i18n("Change Wallpaper…")
+        icon.name: "insert-image"
+        onTriggered: Plasmoid.containment.configureRequested(Plasmoid)
+    }
+    PlasmaCore.Action {
+        id: widgetsAction
+        text: i18n("Edit Widgets…")
+        icon.name: "view-grid-symbolic"
+        onTriggered: Plasmoid.internalAction("add widgets").trigger()
+    }
+    PlasmaCore.Action {
+        id: cleanUpAction
+        text: i18n("Clean Up")
+        icon.name: "view-sort"
+        onTriggered: { folderView.cleanUp(); }
+    }
+    PlasmaCore.Action { id: folderSeparator; isSeparator: true }
+"""
+DESKTOP_EDITS = {
+    "FolderViewLayer.qml": [
+        ("import org.kde.kirigami as Kirigami\n", "import org.kde.kirigami as Kirigami\nimport org.kde.plasma.plasma5support as Support\n"),
+        ('text: i18nc("@item:inmenu opens submenu with view options like sorting", "Icons")', 'text: Plasmoid.isContainment ? i18n("Show View Options") : i18nc("@item:inmenu opens submenu with view options like sorting", "Icons")'),
+        ("    Component.onCompleted: {\n        if (!Plasmoid.isContainment) {\n            label", DESKTOP_MENU + "\n    Component.onCompleted: {\n        if (!Plasmoid.isContainment) {\n            label"),
+        ("        for (let i = 0, len = sharedActions.length; i < len; i++) {\n            const actionName = sharedActions[i];\n            const modelAction = folderView.model.action(actionName);\n            Plasmoid.contextualActions.push(modelAction)",
+         "        if (Plasmoid.isContainment) {\n"
+         "            const paste = folderView.model.action(\"paste\");\n"
+         "            Plasmoid.contextualActions = [newFolderAction, paste, folderSeparator, infoAction, wallpaperAction, widgetsAction, actionSeparator, cleanUpAction, viewPropertiesAction];\n"
+         "            Plasmoid.contextualActionsAboutToShow.connect(() => { folderView.model.updateActions(); paste.visible = paste.enabled; });\n"
+         "            Plasmoid.contextualActionsAboutToShow.connect(folderView.model.clearSelection);\n"
+         "            return;\n        }\n\n"
+         "        for (let i = 0, len = sharedActions.length; i < len; i++) {\n            const actionName = sharedActions[i];\n            const modelAction = folderView.model.action(actionName);\n            Plasmoid.contextualActions.push(modelAction)"),
+    ],
+    "FolderView.qml": [("    property alias perStripe: positioner.perStripe\n",
+                        "    property alias perStripe: positioner.perStripe\n    function cleanUp(): void { positioner.reset(); }\n")],
+    # an alias has an arrow on its icon, not a slanted name
+    "FolderItemDelegate.qml": [("font.italic: main.isLink", "font.italic: false")],
+}
+
+
+# the alias badge: a black arrow on a white tile
+ALIAS = """<svg xmlns="http://www.w3.org/2000/svg" width="{0}" height="{0}" viewBox="0 0 22 22">
+<!-- kali-looks: the Mac's alias badge -->
+<rect x="1" y="1" width="20" height="20" rx="4.5" fill="#fff" stroke="#000" stroke-opacity=".18" stroke-width=".8"/>
+<path d="M5.4 17.2C5 11.4 8 8.2 12.2 8V4.8l5.6 5.3-5.6 5.3v-3.3c-3-.1-5.200 1.200-6.800 5.100z" fill="#111"/>
+</svg>
+"""
+
+
+def desktop(tree):
+    """The desktop's right-click menu in the Mac's words and order. Plasma's own desktop,
+    copied with a few edits into the folder only this look reads."""
+    system = Path("/usr/share/plasma/plasmoids/org.kde.desktopcontainment")
+    own = DATA / "mac-names/plasma/plasmoids/org.kde.desktopcontainment"
+    if not system.is_dir():
+        return
+    changed = False
+    kept = set()
+    for src in sorted(p for p in system.rglob("*") if p.is_file()):
+        rel = src.relative_to(system)
+        kept.add(rel)
+        data = src.read_bytes()
+        edits = DESKTOP_EDITS.get(src.name) if src.parent.name == "ui" else None
+        if edits:
+            s = data.decode("utf-8")
+            if any(s.count(old) != 1 for old, _ in edits):
+                log(f"desktop menu: Plasma's {src.name} changed; left as it is")
+            else:
+                for old, new in edits:
+                    s = s.replace(old, new)
+                data = s.encode("utf-8")
+        dst = own / rel
+        if not dst.exists() or dst.read_bytes() != data:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(data)
+            changed = True
+    for old in own.rglob("*"):
+        if old.is_file() and old.relative_to(own) not in kept:
+            old.unlink()
+    for theme in (HOME / ".local/share/icons").glob("MacTahoeLiquidKde-Icons*"):
+        for link in theme.glob("emblems/*/emblem-symbolic-link.svg"):
+            size = link.parent.name if link.parent.name.isdigit() else "22"
+            art = ALIAS.format(size)
+            if link.is_symlink() or link.read_text(encoding="utf-8", errors="replace") != art:
+                link.unlink()
+                link.write_text(art, encoding="utf-8")
+                changed = True
+    # everything is in that menu now; Plasma's own entries would come a second time
+    rc = Path(tree) / APPLETS
+    if rc.exists():
+        cfg = KConfig(rc)
+        for n in ("0", "1"):
+            group = ["ActionPlugins", n, "RightButton;NoModifier"]
+            for key in ("add widgets", "configure"):
+                cfg.set(group, key, "false")
+        cfg.save()
+    if changed:
+        log("desktop: the Mac's right-click menu, plain alias names")
+
+
 # --- menus: a check mark, not a box ------------------------------------------------------
 CHECK_MARK = "kali-looks-menu-check"
 
@@ -280,6 +401,32 @@ def menu_checks(tree):
         end = new.rindex("</")
         svg.write_text(new[:end] + "\n".join(parts) + "\n" + new[end:], encoding="utf-8")
         log(f"menus: check marks in {svg.stem}")
+
+
+ARROW_MARK = "kali-looks-chevron"
+
+
+def chevrons(tree):
+    """Submenus, folders in a list and sorted columns: a thin chevron, not a filled triangle."""
+    points = {"right": "6,3.5 10.5,8 6,12.5", "left": "10,3.5 5.5,8 10,12.5", "down": "3.5,6 8,10.5 12.5,6", "up": "3.5,10 8,5.5 12.5,10"}
+    for svg in sorted((Path(tree) / "Kvantum").glob("*/*.svg")):
+        s = svg.read_text(encoding="utf-8")
+        ink = "#ffffff" if "Dark" in svg.stem else "#1d1d1f"
+        x, parts = -4000 - 800 * s.count(ARROW_MARK), []
+        # "tarrow" is the white one Kvantum draws on a colored row
+        for kind, way, state in itertools.product(("arrow", "tarrow"), points, ("normal", "focused", "pressed", "toggled", "disabled")):
+            line, name = points[way], f"{kind}-{way}-{state}"
+            if f'id="{name}"' not in s or f'id="old-{name}"' in s:
+                continue
+            s = s.replace(f'id="{name}"', f'id="old-{name}"')
+            x += 40
+            color = "#ffffff" if kind == "tarrow" or state in ("focused", "toggled") and way == "right" else ink
+            parts.append(f'<g id="{name}" transform="translate({x},0)"><rect width="16" height="16" class="{ARROW_MARK}" style="fill:#ffffff;fill-opacity:0.004" />'
+                         f'<polyline points="{line}" style="fill:none;stroke:{color};stroke-opacity:{0.3 if state == "disabled" else 0.75};stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round" /></g>')
+        if parts:
+            end = s.rindex("</")
+            svg.write_text(s[:end] + "\n".join(parts) + "\n" + s[end:], encoding="utf-8")
+            log(f"menus: chevrons in {svg.stem}")
 
 
 # --- apps by their Mac names -------------------------------------------------------------
@@ -506,7 +653,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, notification_center, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, notification_center, lambda: desktop(tree), lambda: menu_checks(tree), lambda: chevrons(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting
