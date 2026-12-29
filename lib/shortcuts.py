@@ -31,7 +31,7 @@ STYLES = {
     # Mac: Cmd+Shift+3 whole screen, +4 an area, +5 the screenshot tool; Ctrl+Esc for
     # Activity Monitor (Meta+Shift+digit arrives as Meta+symbol in KDE)
     "macos": {SPECTACLE: {"_launch": r"Print\tMeta+%", "FullScreenScreenShot": r"Shift+Print\tMeta+#",
-                          "RectangularRegionScreenShot": r"Meta+Shift+Print\tMeta+$",
+                          "RectangularRegionScreenShot": r"Meta+Shift+Print\tMeta+$\tMeta+Shift+S",
                           "ActiveWindowScreenShot": "Meta+Print"},
               MONITOR: {"_launch": "Ctrl+Esc"}},
     # Windows: Print Screen, Win+Shift+S for the snipping tool, Ctrl+Shift+Esc for Task Manager
