@@ -563,7 +563,7 @@ def dock_icons_restore():
 QML_PLASMOIDS = ("org.kde.mac-tahoe-liquid-kde.controlcenter", "org.kde.mac-tahoe-liquid-kde.launcher",
                  "org.kde.mac.tahoe.liquid.taskmanager",
                  "org.kalilooks.tahoe.claudeusage", "org.kalilooks.tahoe.focustimer",
-                 "org.kalilooks.tahoe.inputmenu")
+                 "org.kalilooks.tahoe.inputmenu", "org.kalilooks.tahoe.sysload")
 QML_BACKUP = DATA / "storybook-qml"
 
 

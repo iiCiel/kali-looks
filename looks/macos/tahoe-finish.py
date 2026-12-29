@@ -120,6 +120,8 @@ INPUT_MENU = "org.kalilooks.tahoe.inputmenu"
 # Claude's 5-hour usage and time left ("19% · 2h 52m"), right after the tray's Claude icon;
 # hidden while Claude Code isn't signed in
 CLAUDE_USAGE = "org.kalilooks.tahoe.claudeusage"
+# CPU and RAM in use, always there; click for Activity Monitor
+SYSLOAD = "org.kalilooks.tahoe.sysload"
 # the Command Center's Focus (Pomodoro) countdown ("◔ 24:12"), shown only while a period is on
 FOCUS_TIMER = "org.kalilooks.tahoe.focustimer"
 SPACER = "org.kde.plasma.panelspacer"
@@ -129,8 +131,8 @@ CLOCK = "org.kde.plasma.digitalclock"
 DROP = {TAHOE + "acrylicglass", TAHOE + "bluetooth"}
 # Right side, as on a Mac: app icons, then Battery, Wi-Fi, Spotlight, Control Center
 # (the clock follows). The notification banners' widget has no icon of its own here.
-STATUS_ORDER = [FOCUS_TIMER, TRAY, CLAUDE_USAGE, INPUT_MENU, TAHOE + "notifications", TAHOE + "battery", TAHOE + "wifi",
-                SPOTLIGHT, TAHOE + "controlcenter"]
+STATUS_ORDER = [FOCUS_TIMER, TRAY, CLAUDE_USAGE, SYSLOAD, INPUT_MENU, TAHOE + "notifications", TAHOE + "battery",
+                TAHOE + "wifi", SPOTLIGHT, TAHOE + "controlcenter"]
 
 
 def tray_widgets():
@@ -178,7 +180,7 @@ def fix_menu_bar(cfg, cid):
             order.remove(a)
             log(f"menu bar {cid}: removed {plugin.rsplit('.', 1)[-1]}")
     for plugin, name in ((SPOTLIGHT, "Spotlight"), (INPUT_MENU, "the input menu"),
-                         (CLAUDE_USAGE, "Claude usage"), (FOCUS_TIMER, "the Focus timer")):
+                         (CLAUDE_USAGE, "Claude usage"), (SYSLOAD, "CPU and RAM"), (FOCUS_TIMER, "the Focus timer")):
         if plugin in applets.values():
             continue
         new = cfg.max_id() + 1

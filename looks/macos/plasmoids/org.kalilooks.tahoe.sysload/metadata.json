@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Id": "org.kalilooks.tahoe.sysload",
+    "Name": "CPU and Memory",
+    "Description": "How much CPU and RAM is in use, in the menu bar (hover for what is left, click for Activity Monitor)",
+    "Icon": "utilities-system-monitor",
+    "Category": "System Information",
+    "License": "GPL-3.0-or-later",
+    "Authors": [{ "Name": "kali-looks" }],
+    "Website": "https://github.com/iiCiel/kali-looks"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}
