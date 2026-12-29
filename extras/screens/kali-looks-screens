@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Keep screens side by side: no two overlapping, none left out of the pointer's reach.
+
+KDE remembers where each screen goes for every set of monitors, but keeps one resolution
+per screen for all of them. Change the laptop's resolution once and the places saved for the
+other sets are wrong: the laptop's screen lies over part of the monitor, its menu bar shows
+up there too, and maximized windows shrink to stay clear of it.
+
+  kali-looks-screens           fix the saved layouts and the screens in use now
+  kali-looks-screens --check   only say what's wrong (exit 1 if anything is)
+
+kali-looks-screens.path runs it whenever KDE saves a layout (a monitor plugged in or out, a
+new resolution). Mirrored screens (same place) are left alone.
+"""
+import json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+SAVED = DATA / "kscreen"
+BACKUP = DATA / "kscreen-backup"
+
+
+def arrange(rects):
+    """rects: {name: (x, y, w, h)} -> the same, moved as little as needed."""
+    # screens at the same place mirror each other: move them as one
+    groups = {}
+    for n, (x, y, w, h) in rects.items():
+        g = groups.setdefault((x, y), [x, y, 0, 0, []])
+        g[2], g[3] = max(g[2], w), max(g[3], h)
+        g[4].append(n)
+    gs = sorted(groups.values(), key=lambda g: (g[0], g[1]))
+
+    def push_apart():
+        for _ in range(200):
+            for i, a in enumerate(gs):
+                for b in gs[i + 1:]:
+                    dx = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+                    dy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+                    if dx <= 0 or dy <= 0:
+                        continue
+                    # along the shorter overlap, the one further right (or down) moves
+                    k = 0 if dx <= dy else 1
+                    first, last = sorted((a, b), key=lambda g: (g[k] + g[k + 2] / 2, g[k]))
+                    last[k] = first[k] + first[k + 2]
+                    break
+                else:
+                    continue
+                break
+            else:
+                return
+
+    def touch(a, b):
+        dx = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+        dy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+        return dx >= 0 and dy >= 0 and dx + dy > 0
+
+    def pull_together():
+        """Close one gap; False when every screen can be reached."""
+        near, todo = [gs[0]], gs[1:]
+        while True:
+            more = [g for g in todo if any(touch(g, n) for n in near)]
+            if not more:
+                break
+            near += more
+            todo = [g for g in todo if g not in more]
+        if not todo:
+            return False
+
+        def gap(n, g):
+            return (max(g[0] - n[0] - n[2], n[0] - g[0] - g[2], 0),
+                    max(g[1] - n[1] - n[3], n[1] - g[1] - g[3], 0))
+        n, g = min(((n, g) for n in near for g in todo), key=lambda p: sum(gap(*p)))
+        dx, dy = gap(n, g)
+        # everything joined to g moves with it
+        part = [g]
+        for t in part:
+            part += [o for o in todo if o not in part and touch(o, t)]
+        mx = -dx if g[0] > n[0] else dx
+        my = -dy if g[1] > n[1] else dy
+        if dx and dy:           # corner to corner: side by side, tops level
+            my = n[1] - g[1]
+        elif not dx and not dy:  # corners already meet
+            my = n[1] - g[1]
+        for t in part:
+            t[0] += mx
+            t[1] += my
+        return True
+
+    push_apart()
+    for _ in range(len(gs) * 2):
+        if not pull_together():
+            break
+        push_apart()
+    # start at 0,0, unless it already started elsewhere and nothing moved
+    out = {n: (g[0], g[1], rects[n][2], rects[n][3]) for g in gs for n in g[4]}
+    if out != rects:
+        x0, y0 = min(r[0] for r in out.values()), min(r[1] for r in out.values())
+        out = {n: (x - x0, y - y0, w, h) for n, (x, y, w, h) in out.items()}
+    return out
+
+
+def say(where, old, new):
+    moved = ", ".join(f"{n} {old[n][0]},{old[n][1]} -> {new[n][0]},{new[n][1]}"
+                      for n in old if old[n] != new[n])
+    print(f"screens: {where}: {moved}", flush=True)
+
+
+def fix_saved(check=False):
+    wrong = 0
+    for f in sorted(SAVED.glob("*")) if SAVED.is_dir() else []:
+        if not f.is_file():
+            continue
+        try:
+            outs = json.loads(f.read_text())
+            rects, by = {}, {}
+            for i, o in enumerate(outs):
+                if not o.get("enabled"):
+                    continue
+                mode = o["mode"]
+                # the resolution KDE will really use is the one saved for the screen itself
+                for g in (SAVED / "outputs" / (o["id"] + o["metadata"]["name"]),
+                          SAVED / "outputs" / o["id"]):
+                    if g.is_file():
+                        mode = json.loads(g.read_text()).get("mode") or mode
+                        break
+                w, h = mode["size"]["width"], mode["size"]["height"]
+                if o.get("rotation") in (2, 8):
+                    w, h = h, w
+                key = f"{o['metadata']['name']}#{i}"
+                rects[key], by[key] = (o["pos"]["x"], o["pos"]["y"], w, h), o
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
+            continue            # not a layout, or half written
+        if len(rects) < 2:
+            continue
+        new = arrange(rects)
+        if new == rects:
+            continue
+        wrong += 1
+        say(f"saved {f.name}", rects, new)
+        if check:
+            continue
+        BACKUP.mkdir(parents=True, exist_ok=True)
+        if not (BACKUP / f.name).exists():
+            shutil.copy2(f, BACKUP / f.name)
+        for k, o in by.items():
+            o["pos"]["x"], o["pos"]["y"] = new[k][:2]
+        tmp = SAVED.parent / f".{f.name}.kali-looks"
+        tmp.write_text(json.dumps(outs, indent=4))
+        tmp.replace(f)
+    return wrong
+
+
+def live():
+    out = subprocess.run(["xrandr", "--query"], capture_output=True, text=True, timeout=10).stdout
+    return {n: (int(x), int(y), int(w), int(h)) for n, w, h, x, y in
+            re.findall(r"^(\S+) connected (?:primary )?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", out, re.M)}
+
+
+def fix_live(check=False):
+    os.environ.setdefault("DISPLAY", ":0")
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+        return 0
+    try:
+        old = live()
+        if len(old) < 2:
+            return 0
+        new = arrange(old)
+        if new == old:
+            return 0
+        say("now", old, new)
+        if not check:
+            # all in one go, through KDE, so it's saved too
+            subprocess.run(["kscreen-doctor"] + [f"output.{n}.position.{x},{y}"
+                           for n, (x, y, w, h) in new.items()], capture_output=True, timeout=20)
+        return 1
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"screens: {e}", file=sys.stderr)
+        return 0
+
+
+def main():
+    if sys.argv[1:] == ["--check"]:
+        wrong = fix_saved(True) + fix_live(True)
+        print("screens: " + ("overlap or gap found" if wrong else "all side by side"))
+        return 1 if wrong else 0
+    # a monitor settles over several seconds: done once two looks in a row find nothing
+    quiet = 0
+    for _ in range(8):
+        quiet = 0 if fix_live() + fix_saved() else quiet + 1
+        if quiet == 2:
+            return 0
+        time.sleep(2)
+    print("screens: still not side by side", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

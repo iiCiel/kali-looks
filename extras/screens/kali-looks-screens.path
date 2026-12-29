@@ -1,0 +1,7 @@
+[Unit]
+Description=kali-looks: screens side by side, when a layout is saved
+
+[Path]
+PathChanged=%h/.local/share/kscreen
+PathChanged=%h/.local/share/kscreen/outputs
+Unit=kali-looks-screens.service

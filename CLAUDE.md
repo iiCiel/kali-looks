@@ -29,6 +29,8 @@ for the password themselves (pkexec / sudo popups) when they need root.
    Settings > System > Startup Apps & Services).
    Bluetooth audio: `extras/audio/install.sh` (Test: connecting a headset makes it the output,
    and the volume-up key goes past 100%, up to 150%).
+   Screens: `extras/screens/install.sh` (Test: `kali-looks-screens --check` says all side by side,
+   and with a monitor plugged in only one menu bar shows on it).
    AMD graphics (`lspci | grep -i vga` shows AMD): `extras/amdgpu/install.sh`, then reboot. Test:
    `cat /sys/module/amdgpu/parameters/dcdebugmask` prints 1552, and unplugging an external monitor
    doesn't freeze the laptop.
@@ -49,7 +51,7 @@ for the password themselves (pkexec / sudo popups) when they need root.
 
 Details and troubleshooting: [README.md](README.md), [extras/touchpad](extras/touchpad/README.md),
 [extras/fingerprint](extras/fingerprint/README.md), [extras/amdgpu](extras/amdgpu/README.md), [extras/tablet](extras/tablet/README.md),
-[extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md), [extras/blackscreen](extras/blackscreen/README.md),
+[extras/screens](extras/screens/README.md), [extras/startup](extras/startup/README.md), [extras/desktop2](extras/desktop2/README.md), [extras/blackscreen](extras/blackscreen/README.md),
 [extras/ctfmac](extras/ctfmac/README.md).
 
 **Keeping this repo complete:** any change made to the desktop setup on a laptop goes into this

@@ -8,6 +8,7 @@ Optional tools that go with kali-looks.
 | [touchpad](touchpad) | Tap to click, two-finger pinch to magnify the screen, and real touch on the touch screen (swipe to scroll, pinch to zoom), in every look. | Laptops. |
 | [tablet](tablet) | Tablet mode for 2-in-1 laptops: the screen turns with the laptop, keyboard off and on-screen keyboard when folded, pen and touch kept on the laptop's screen; Rnote, Xournal++ and Krita for the pen. | Convertibles with a pen. |
 | [amdgpu](amdgpu) | Stops the freeze when an external monitor is unplugged on AMD Ryzen AI laptops (driver hang in the display firmware), by turning off the panel's self-refresh. Takes effect after a reboot. | AMD laptops you plug into a monitor. |
+| [screens](screens) | Screens never overlap: after a resolution change, layouts KDE saved for other monitors are put side by side by themselves, so no second menu bar and no half-size maximized windows. | Anyone who plugs in different monitors. |
 | [audio](audio) | A Bluetooth headset becomes the sound output as soon as it connects, and the volume keys go all the way up on it, with a boost up to 150%. | Bluetooth headsets and speakers. |
 | [linoffice](linoffice) | Microsoft Office from LinOffice on every screen: Word or Excel dragged to another monitor stays there instead of jumping back (FreeRDP `/multimon`). `--one-screen` keeps Office on the primary screen if that turns windows black. | Office with more than one monitor. |
 | [packettracer](packettracer) | Cisco Packet Tracer's files: `.pkt` is Packet Tracer's (not Wireshark's), Packet Tracer's own file icons, double-click opens them. | After installing Packet Tracer. |
@@ -24,6 +25,7 @@ extras/startup/install.sh
 extras/touchpad/install.sh
 extras/tablet/install.sh
 extras/amdgpu/install.sh      # AMD laptops only; reboot after
+extras/screens/install.sh
 extras/audio/install.sh
 extras/linoffice/install.sh   # after installing LinOffice; --one-screen if Office goes black
 extras/packettracer/install.sh   # after installing Packet Tracer
