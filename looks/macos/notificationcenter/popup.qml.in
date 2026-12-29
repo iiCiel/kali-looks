@@ -1,0 +1,53 @@
+    // kali-looks-notification-center: notifications, then widgets (CenterWidgets.qml), each
+    // on its own card. An applet popup: the glass effect only draws separate cards for those.
+    property double closedAt: 0
+    // the menu bar's clock calls this; a click on it has just closed an open one
+    function toggleCenter(): void { popup.visible = !popup.visible && Date.now() - closedAt > 300; }
+    Controls.ControlDialog {
+        id: popup
+        title: "mttkde-calendar"
+        location: PlasmaCore.Types.Floating
+        inputOnGlassOnly: false
+        surfaces: (history.visible ? history.surfaces : []).map(area => ({x: area.x + 10, y: area.y + 10, width: area.width, height: area.height, radius: area.radius, glass: area.glass !== false}))
+            .concat(widgets.surfaces.map(area => ({x: area.x + widgets.x, y: area.y + widgets.y, width: area.width, height: area.height, radius: area.radius})))
+        function place(): void {
+            const screen = root.plasmoid.containment.screenGeometry;
+            const available = root.plasmoid.containment.availableScreenRect;
+            popup.x = screen.x + available.x + available.width - popup.width - 6;
+            popup.y = screen.y + available.y + 6;
+        }
+        onWidthChanged: if (visible) place()
+        onVisibleChanged: {
+            if (!visible) { root.closedAt = Date.now(); return; }
+            widgets.reset();
+            NotificationPopups.markSeen();
+            place();
+            requestActivate();
+            history.forceActiveFocus();
+        }
+        mainItem: Item {
+            width: 364; height: widgets.y + widgets.implicitHeight + 10
+            Kirigami.Theme.inherit: false
+            Kirigami.Theme.textColor: root.notificationTextColor
+            Kirigami.Theme.backgroundColor: root.notificationBackgroundColor
+            Kirigami.Theme.disabledTextColor: root.notificationDisabledColor
+            focus: true
+            Keys.onEscapePressed: popup.visible = false
+            Keys.onLeftPressed: widgets.offset--
+            Keys.onRightPressed: widgets.offset++
+            Controls.NotificationsView {
+                id: history
+                x: 10; y: 10; width: 344; height: implicitHeight
+                standalone: true
+                visible: history.history.count > 0
+                focus: true
+            }
+            CenterWidgets {
+                id: widgets
+                x: 10; width: 344
+                y: history.visible ? Math.round(history.y + history.implicitHeight) + 12 : 10
+                onDone: popup.visible = false
+            }
+        }
+    }
+}

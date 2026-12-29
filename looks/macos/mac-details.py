@@ -186,6 +186,67 @@ def dock_menus():
             log(f"Dock: {name} changed upstream; its menu is Plasma's")
 
 
+# --- Notification Center: the clock opens it, widgets under the notifications ----------------
+CENTER_MARK = "kali-looks-notification-center"
+CENTER = {
+    TAHOE + "controlcenter/contents/ui/PanelCalendar.qml": [
+        ('import "ControlStyle.js" as Style\n',
+         'import "ControlStyle.js" as Style\nimport "../../../org.kde.mac-tahoe-liquid-kde.notifications/contents/ui" as Center // ' + CENTER_MARK + "\n"),
+        ("    readonly property Item face:",
+         "    // the clock opens Notification Center; the calendar alone only without it\n"
+         "    function openCenter(): void {\n"
+         "        const host = Center.NotificationPopups.host;\n"
+         "        if (host?.toggleCenter) host.toggleCenter(); else popup.visible = !popup.visible;\n    }\n"
+         "    readonly property Item face:"),
+        ("        onClicked: popup.visible = !popup.visible\n", "        onClicked: calendar.openCenter()\n"),
+        ("onPressAction: popup.visible = !popup.visible", "onPressAction: calendar.openCenter()"),
+        ("onSpacePressed: popup.visible = !popup.visible", "onSpacePressed: calendar.openCenter()"),
+        ("onReturnPressed: popup.visible = !popup.visible", "onReturnPressed: calendar.openCenter()"),
+    ],
+    # a Mac's banner has the title and the text; the app is its icon
+    TAHOE + "controlcenter/contents/ui/NotificationCard.qml": [
+        ('row.model.applicationName || ""\n                    visible: text.length > 0\n',
+         'row.model.applicationName || ""\n                    visible: text.length > 0 && (!row.model.summary || row.model.isGroup && row.model.isGroupExpanded) // ' + CENTER_MARK + "\n"),
+    ],
+    TAHOE + "controlcenter/contents/ui/ControlCommands.qml": [
+        ("Component.invokeShortcut Overview\"", "Component.invokeShortcut 'Mission Control'\" /* " + CENTER_MARK + " */"),
+    ],
+}
+
+
+def notification_center():
+    """A click on the clock: notifications, then widgets (notificationcenter/)."""
+    folder = PLASMOIDS / (TAHOE + "notifications") / "contents/ui"
+    if not folder.is_dir():
+        return
+    write(folder / "CenterWidgets.qml", (HERE / "notificationcenter/CenterWidgets.qml").read_text(encoding="utf-8"))
+    qmldir = folder / "qmldir"
+    if "CenterWidgets" not in qmldir.read_text():
+        qmldir.write_text(qmldir.read_text().rstrip() + "\nCenterWidgets 1.0 CenterWidgets.qml\n")
+    main = folder / "main.qml"
+    s = main.read_text(encoding="utf-8")
+    start = "    Native.NotificationBanner {\n        id: popup\n"
+    if CENTER_MARK not in s:
+        if s.count(start) != 1:
+            log("Notification Center changed upstream, left alone")
+            return
+        main.write_text(s[:s.index(start)] + (HERE / "notificationcenter/popup.qml.in").read_text(encoding="utf-8"), encoding="utf-8")
+        log("Notification Center: notifications and widgets")
+    for name, edits in CENTER.items():
+        qml = PLASMOIDS / name
+        s = qml.read_text(encoding="utf-8")
+        if CENTER_MARK in s:
+            continue
+        missing = [old for old, _ in edits if s.count(old) != 1]
+        if missing:
+            log(f"Notification Center: {name} changed upstream, left alone")
+            continue
+        for old, new in edits:
+            s = s.replace(old, new)
+        qml.write_text(s, encoding="utf-8")
+        log(f"Notification Center: {qml.name}")
+
+
 # --- menus: a check mark, not a box ------------------------------------------------------
 CHECK_MARK = "kali-looks-menu-check"
 
@@ -445,7 +506,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tree = sys.argv[1]
-    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
+    for step in (programs, lambda: dock(tree), lambda: dock_shelf(tree), dock_menus, notification_center, lambda: menu_checks(tree), lambda: app_names(tree), firefox_menus, volume_display, lambda: switcher(tree), lambda: mission_control(tree), lambda: spotlight(tree), lambda: windows(tree), icons):
         try:
             step()
         except Exception as e:  # never stops the session from starting
